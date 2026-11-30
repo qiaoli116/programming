@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pizza Shop – live system simulation</title>
+<style>
+  :root {
+    --bg:#f5f6f8; --card:#fff; --text:#1d2330; --muted:#5d6677; --line:#d5dae2;
+    --human:#be185d; --web:#0f766e; --script:#475569; --data:#2b5fb8; --ai:#b8860b;
+    --order:#2563eb; --kitchen:#c2410c; --manager:#7c3aed; --delivery:#067647;
+    --ok:#15803d; --bad:#b42318; --glow:#f59e0b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#12151c; --card:#1a1f2a; --text:#e6e9ef; --muted:#9aa3b5; --line:#2f3747;
+      --human:#f472b6; --web:#4fd1c5; --script:#94a3b8; --data:#7aa7f0; --ai:#e0b341;
+      --order:#8ab4ff; --kitchen:#fb9a5b; --manager:#b794f6; --delivery:#4ade80;
+      --ok:#4ade80; --bad:#f08a80; --glow:#fbbf24;
+    }
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+         display:grid; grid-template-columns:350px minmax(0,1fr); grid-template-rows:auto minmax(0,1.35fr) minmax(0,1fr); gap:10px;
+         padding:10px 14px 14px; overflow:hidden; }
+  header { grid-column:1 / -1; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header b { font-size:1.05rem; }
+  header a { color:var(--muted); font-size:.85rem; }
+  .stage { color:var(--muted); font-size:.9rem; }
+  .ctl { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  .ctl .gap { width:8px; }
+  button { font:inherit; font-size:.85rem; padding:3px 11px; border-radius:7px; border:1px solid var(--line);
+           background:var(--card); color:var(--text); cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--glow); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.on { border-color:var(--glow); background:color-mix(in srgb, var(--glow) 18%, var(--card)); }
+  .pane { background:var(--card); border:1px solid var(--line); border-radius:10px; min-height:0; display:flex; flex-direction:column; }
+  .pane h2 { margin:0; padding:7px 14px; font-size:.75rem; letter-spacing:.08em; color:var(--muted); border-bottom:1px solid var(--line);
+             display:flex; align-items:center; gap:10px; }
+  .pane h2 .hint { letter-spacing:0; font-weight:400; }
+  .main { display:contents; }
+  .mid { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(0,1fr); gap:10px; min-height:0; }
+
+  /* ---- the customer's phone ---- */
+  .cust { grid-row:2 / 4; border-color:var(--human); }
+  .cust h2 { color:var(--human); }
+  .builder, .track { padding:10px 12px; border-bottom:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+  .builder[hidden], .track[hidden], .row[hidden] { display:none; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .lab { font-size:.7rem; font-weight:700; color:var(--muted); letter-spacing:.06em; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; padding:2px 10px; }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button.on, .chip.on { background:var(--order); color:#fff; border-color:var(--order); }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; }
+  .chip { font-size:.78rem; padding:1px 9px; border-radius:999px; }
+  input { font:inherit; font-size:.88rem; padding:5px 9px; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--text); width:100%; min-width:0; }
+  .total { font-weight:700; }
+  .total small { font-weight:400; color:var(--muted); }
+  button.primary { margin-left:auto; background:var(--order); border-color:var(--order); color:#fff; font-weight:600; }
+  .track .what { font-size:.9rem; }
+  .track .now { font-size:.85rem; color:var(--muted); }
+  .steps { display:flex; gap:4px; }
+  .steps span { flex:1; text-align:center; font-size:.68rem; padding:3px 0; border-radius:5px; background:var(--bg); color:var(--muted); }
+  .steps span.done { background:color-mix(in srgb, var(--ok) 18%, transparent); color:var(--ok); font-weight:600; }
+  .steps span.cur { background:var(--glow); color:#1d2330; font-weight:700; }
+  .chat { flex:1; min-height:0; overflow-y:auto; padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
+  .cm { max-width:86%; padding:6px 10px; border-radius:12px; font-size:.86rem; line-height:1.4; flex:none; }
+  .cm.me { align-self:flex-end; background:var(--order); color:#fff; border-bottom-right-radius:4px; }
+  .cm.desk, .cm.agent { align-self:flex-start; background:var(--bg); border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .cm .from { display:block; font-size:.7rem; font-weight:700; color:var(--k); }
+  .cm.note { align-self:center; text-align:center; color:var(--muted); font-size:.75rem; padding:0 6px; max-width:100%; }
+  .typing { padding:0 12px 4px; font-size:.78rem; color:var(--muted); font-style:italic; min-height:1.4em; }
+  .composer { display:flex; gap:6px; padding:8px 10px; border-top:1px solid var(--line); }
+  .sim-note { font-size:.7rem; color:var(--muted); padding:0 12px 6px; }
+
+  /* ---- map ---- */
+  .mapbox { flex:1; min-height:0; padding:4px; }
+  svg { display:block; width:100%; height:100%; }
+  svg text { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .edge { stroke:var(--line); stroke-width:2; fill:none; transition:stroke .3s; }
+  .edge.on { stroke:var(--glow); stroke-width:2.5; }
+  .frame { fill:none; stroke:var(--line); stroke-width:1.5; stroke-dasharray:4 4; }
+  .lane { fill:color-mix(in srgb, var(--k) 6%, transparent); stroke:color-mix(in srgb, var(--k) 45%, transparent); stroke-width:1.2; }
+  .fl { fill:var(--muted); font-size:11px; font-weight:700; letter-spacing:.07em; }
+  .ll { font-size:11px; font-weight:700; letter-spacing:.07em; fill:var(--k); }
+  .q { font-size:11.5px; fill:var(--muted); }
+  .q.busyq { fill:var(--bad); font-weight:700; }
+  .shelfline { fill:var(--k); opacity:.5; }
+  .item { font-size:14px; text-anchor:middle; dominant-baseline:middle; transform-box:fill-box; transform-origin:center; cursor:default; }
+  .item.pop { animation:pop .5s ease-out; }
+  .item.you { filter:drop-shadow(0 0 2px var(--human)) drop-shadow(0 0 1px var(--human)); }
+  @keyframes pop { from { transform:scale(2.2); opacity:0; } }
+  .node .shape { fill:var(--card); stroke:var(--k); stroke-width:2; transition:filter .3s, stroke-width .3s; }
+  .node text { fill:var(--text); font-size:13.5px; font-weight:600; text-anchor:middle; dominant-baseline:middle; }
+  .node .st { fill:var(--muted); font-size:11px; font-weight:400; }
+  .node.busy .shape { stroke-width:3.5; filter:drop-shadow(0 0 6px var(--glow)); animation:pulse 1s ease-in-out infinite; }
+  .node.busy .st { fill:var(--glow); font-weight:600; }
+  .node.cold .shape { stroke-dasharray:3 3; opacity:.6; }
+  .node.worker { cursor:pointer; }
+  .node.worker:hover .shape { stroke-width:3; }
+  .node.onbreak { opacity:.4; }
+  .node.onbreak .shape { stroke-dasharray:2 4; }
+  .node.ok .shape { stroke:var(--ok) !important; stroke-width:4; }
+  .node.bad .shape { stroke:var(--bad) !important; stroke-width:4; }
+  @keyframes pulse { 50% { filter:drop-shadow(0 0 1px var(--glow)); } }
+  .c-human { --k:var(--human); } .c-web { --k:var(--web); } .c-script { --k:var(--script); } .c-data { --k:var(--data); }
+  .c-ai { --k:var(--ai); } .c-order { --k:var(--order); } .c-kitchen { --k:var(--kitchen); }
+  .c-manager { --k:var(--manager); } .c-delivery { --k:var(--delivery); }
+  .c-ai .shape { stroke-dasharray:6 4; }
+  .dot { fill:var(--glow); stroke:var(--card); stroke-width:1.5; }
+  .bubble { opacity:0; transition:opacity .3s; pointer-events:none; }
+  .bubble.show { opacity:1; }
+  .bubble rect, .bubble path { fill:var(--card); stroke:var(--k); stroke-width:1.6; }
+  .bubble text { font-size:12px; font-weight:600; fill:var(--text); text-anchor:middle; dominant-baseline:middle; }
+
+  /* ---- talk + console ---- */
+  .tab { font:700 .75rem system-ui; letter-spacing:.08em; padding:2px 10px; color:var(--muted); background:none; border-color:transparent; }
+  .tab.on { color:var(--text); border-color:var(--line); background:var(--bg); }
+  .feed { flex:1; min-height:0; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; padding:6px 0; }
+  .feed[hidden] { display:none; }
+  .msg { display:flex; gap:9px; padding:4px 12px; flex:none; font-size:.86rem; line-height:1.4; }
+  .msg .av { font-size:1.1rem; line-height:1.2; }
+  .msg .who { font-weight:700; }
+  .msg .tag { font:600 .72rem ui-monospace,Consolas,monospace; color:var(--muted); margin-left:4px; }
+  .msg .tm { font:.7rem ui-monospace,Consolas,monospace; color:var(--muted); margin-left:6px; }
+  .msg.cust .txt { color:var(--muted); font-style:italic; }
+  .msg.new, .ln.new { animation:flash 1.2s; }
+  @keyframes flash { from { background:color-mix(in srgb, var(--glow) 25%, transparent); } }
+  .feed.mono { font:12px/1.6 ui-monospace,Consolas,monospace; }
+  .ln { padding:0 12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; }
+  .ln .t { color:var(--muted); }
+  .ln .p { display:inline-block; width:76px; font-weight:700; }
+  .ln .ms { color:var(--muted); float:right; }
+  .data { padding:0 12px 0 calc(12px + 21ch); color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; }
+  .p-human { color:var(--human); } .p-web { color:var(--web); } .p-script { color:var(--script); } .p-data { color:var(--data); }
+  .p-ai { color:var(--ai); } .p-order { color:var(--order); } .p-kitchen { color:var(--kitchen); }
+  .p-manager { color:var(--manager); } .p-delivery { color:var(--delivery); }
+  .okc { color:var(--ok); font-weight:700; } .badc { color:var(--bad); font-weight:700; }
+
+  /* ---- workers: one Claude Code program each ---- */
+  .wk { flex:1; min-height:0; overflow:auto; padding:4px 10px; }
+  .wk[hidden] { display:none; }
+  .wk table { width:100%; border-collapse:collapse; font-size:.82rem; }
+  .wk th { text-align:left; font-size:.66rem; letter-spacing:.06em; color:var(--muted); padding:4px 5px; border-bottom:1px solid var(--line); }
+  .wk td { padding:5px; border-bottom:1px solid var(--line); white-space:nowrap; vertical-align:top; }
+  .wk td.nm { font-weight:700; color:var(--k); }
+  .wk tr.on td { background:color-mix(in srgb, var(--glow) 10%, transparent); }
+  .sid { display:block; font:400 .7rem ui-monospace,Consolas,monospace; color:var(--muted); }
+  .sid.in { display:inline; }
+  .pill { font-size:.7rem; font-weight:700; padding:1px 8px; border-radius:999px; border:1px dashed var(--muted); color:var(--muted); }
+  .pill.ready { border:0; background:color-mix(in srgb, var(--ok) 18%, transparent); color:var(--ok); }
+  .pill.busy { border:0; background:var(--glow); color:#1d2330; }
+  .wk .foot { font-size:.76rem; color:var(--muted); padding:8px 5px; line-height:1.45; }
+  .wk .foot b { color:var(--text); }
+
+  /* ---- order board as a job queue ---- */
+  .kanban { flex:1; min-height:0; display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; padding:8px 10px 10px; }
+  .col { background:var(--bg); border-radius:8px; border-top:4px solid var(--k); padding:6px 8px; min-height:0; overflow:hidden;
+         display:flex; flex-direction:column; gap:4px; }
+  .col h3 { margin:0 0 2px; font-size:.82rem; display:flex; justify-content:space-between; color:var(--k); }
+  .col h3 span { color:var(--muted); font-weight:500; }
+  .sub { font-size:.66rem; letter-spacing:.08em; color:var(--muted); font-weight:700; margin-top:3px; flex:none; }
+  .tk { background:var(--card); border:1px solid var(--line); border-radius:7px; padding:3px 8px; font-size:.8rem;
+        display:flex; gap:6px; align-items:center; flex:none; min-width:0; }
+  .tk b { flex:none; }
+  .tk .nm { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .tk .w { margin-left:auto; font-size:.7rem; font-weight:700; color:var(--k); white-space:nowrap; flex:none; }
+  .tk.working { border-color:var(--k); box-shadow:inset 3px 0 0 var(--k); }
+  .tk.rej { border-color:var(--bad); }
+  .tk.rej .w { color:var(--bad); }
+  .tk.you { outline:2px solid var(--human); outline-offset:-1px; }
+  .tk.new { animation:flash 1.2s; }
+  .more, .none { font-size:.75rem; color:var(--muted); flex:none; }
+  @media (max-width: 1150px) {
+    body { overflow:auto; height:auto; grid-template-columns:1fr; grid-template-rows:auto; }
+    .cust { grid-row:auto; height:640px; } .mid { grid-template-columns:1fr; height:auto; } .mapbox { height:420px; }
+    .feed { min-height:280px; } .kanban { grid-template-columns:repeat(2, minmax(0,1fr)); }
+  }
+</style>
+</head>
+<body>
+<!-- A simulation of the planned system. Nothing here calls Claude: the Order Desk's replies come from a small keyword
+     reader, and timings and kitchen mistakes are made up. The parts, the messages between them, the job queue, the
+     claiming, the worker counts and the long-lived sessions are the real design. -->
+<header>
+  <b>🍕 Pizza Shop · live simulation</b><span class="stage" id="stage">Opening the shop: starting agent sessions…</span>
+  <a href="workflow.html">← workflow overview</a>
+  <div class="ctl">
+    <button id="add">+ Walk-in</button>
+    <button id="rush">🔥 Rush (4 walk-ins)</button>
+    <button id="auto" class="on">Walk-ins: on</button>
+    <span class="gap"></span>
+    <button id="pause">⏸ Pause</button>
+    <button data-speed="0.5">½×</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button>
+    <button id="restart">↺ Restart</button>
+  </div>
+</header>
+
+<!-- ============ the customer: you ============ -->
+<aside class="pane cust">
+  <h2>📱 YOU · THE CUSTOMER <span class="hint">build it here, or just chat</span></h2>
+  <div class="builder" id="builder">
+    <div class="row">
+      <span class="lab">SIZE</span>
+      <div class="seg" data-f="size"><button data-v="small">S</button><button data-v="medium">M</button><button data-v="large">L</button></div>
+      <span class="lab">CRUST</span>
+      <div class="seg" data-f="crust"><button data-v="classic">Classic</button><button data-v="thin">Thin</button></div>
+    </div>
+    <div class="chips" id="chips"></div>
+    <input id="addr" placeholder="Delivery address, e.g. 12 Elm St">
+    <div class="row"><span class="total" id="total"></span><button id="place" class="primary" disabled>Place order</button></div>
+  </div>
+  <div class="track" id="track" hidden>
+    <div class="what" id="t-what"></div>
+    <div class="steps" id="t-steps"></div>
+    <div class="now" id="t-now"></div>
+    <div class="row" id="t-again" hidden><button id="again" class="primary">Order another</button></div>
+  </div>
+  <div class="chat" id="chat"></div>
+  <div class="typing" id="typing"></div>
+  <form class="composer" id="composer"><input id="msg" placeholder="Message the Order Desk…" autocomplete="off"><button>Send</button></form>
+  <div class="sim-note">In this simulation the Order Desk understands simple phrases ("large pepperoni, thin", "add olives", "where's my pizza?", "place it"). The real one is Claude.</div>
+</aside>
+
+<div class="mid">
+  <div class="pane">
+    <h2>MAP <span class="hint">Agents never talk directly: they take tickets from the board and write results back. <b>Click a cook, the Manager or a driver</b> to send them on a break and watch the pile in front of them grow.</span></h2>
+    <div class="mapbox"><svg id="map" viewBox="0 0 1000 470" preserveAspectRatio="xMidYMid meet"></svg></div>
+  </div>
+  <div class="pane">
+    <h2><button class="tab on" data-tab="talk">💬 SHOP TALK</button><button class="tab" data-tab="workers">🧩 WORKERS</button><button class="tab" data-tab="console">🔧 CONSOLE</button></h2>
+    <div class="feed" id="talk"></div>
+    <div class="wk" id="workers" hidden></div>
+    <div class="feed mono" id="console" hidden></div>
+  </div>
+</div>
+
+<div class="pane">
+  <h2>ORDER BOARD <span class="hint">a job queue: each worker takes the oldest ticket waiting for its role (remakes first)</span></h2>
+  <div class="kanban" id="kanban"></div>
+</div>
+
+<script>
+// ===================================================================================================================
+// Layout
+// ===================================================================================================================
+const NODES = {
+  customer:    { emo: '🧑',   label: 'You + walk-ins', c: 'human',  x: 72,  y: 235, w: 124, cap: '' },
+  shop:        { emo: '🖥️',   label: 'Shop page',    c: 'web',      x: 205, y: 235, cap: 'chat + order form' },
+  orch:        { emo: '⚙️',   label: 'Orchestrator', c: 'script',   x: 375, y: 235, w: 132, cap: 'dispatcher loop' },
+  board:       { emo: '📋',   label: 'Order Board',  c: 'data',     x: 375, y: 395, w: 132, cap: 'tickets/*.json', db: true },
+  desk:        { emo: '📝',   label: 'Order Desk',   c: 'order',    x: 690, y: 75 },
+  'kitchen-1': { emo: '👨‍🍳', label: 'Kitchen 1',    c: 'kitchen',  x: 625, y: 180, role: 'kitchen' },
+  'kitchen-2': { emo: '👨‍🍳', label: 'Kitchen 2',    c: 'kitchen',  x: 750, y: 180, role: 'kitchen' },
+  manager:     { emo: '🕵️',   label: 'Manager',      c: 'manager',  x: 690, y: 285, role: 'manager' },
+  'driver-1':  { emo: '🛵',   label: 'Driver 1',     c: 'delivery', x: 625, y: 390, role: 'delivery' },
+  'driver-2':  { emo: '🛵',   label: 'Driver 2',     c: 'delivery', x: 750, y: 390, role: 'delivery' },
+  llm:         { emo: '✨',   label: 'Claude',       c: 'ai',       x: 915, y: 235, cap: 'the model' },
+};
+const AGENTS = ['desk', 'kitchen-1', 'kitchen-2', 'manager', 'driver-1', 'driver-2'];
+for (const id of AGENTS) NODES[id].cap = 'no session yet';
+const H = 38, DW = 112;
+
+// The queue roles. `take`: statuses the role picks up, in priority order. `doing`: status while a worker has it.
+// The Order Desk is not a queue role: it chats with the customer live.
+const ROLES = {
+  kitchen:  { label: 'KITCHEN',  c: 'kitchen',  y: 180, take: ['REJECTED', 'NEW'],    doing: 'COOKING',          prompt: 'kitchen.md',  ms: [3000, 4300] },
+  manager:  { label: 'MANAGER',  c: 'manager',  y: 285, take: ['WAITING_INSPECTION'], doing: 'INSPECTING',       prompt: 'manager.md',  ms: [1500, 2200] },
+  delivery: { label: 'DELIVERY', c: 'delivery', y: 390, take: ['APPROVED'],           doing: 'OUT_FOR_DELIVERY', prompt: 'delivery.md', ms: [1300, 1800] },
+};
+for (const r in ROLES) ROLES[r].workers = Object.keys(NODES).filter((id) => NODES[id].role === r);
+const PROMPT = { desk: 'order-desk.md', 'kitchen-1': 'kitchen.md', 'kitchen-2': 'kitchen.md', manager: 'manager.md', 'driver-1': 'delivery.md', 'driver-2': 'delivery.md' };
+const MAX_CALLS = 4;   // at most this many queue jobs thinking at once (plan rate limits)
+const REFRESH_AFTER = 6;   // a worker's session is replaced with a fresh one after this many tickets
+
+const svg = document.getElementById('map');
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs, parent = svg) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+const key = (a, b) => [a, b].sort().join('|');
+
+for (const f of [
+  { label: 'BROWSER', x: 142, y: 178, w: 126, h: 114 },
+  { label: 'YOUR PC', x: 290, y: 10, w: 540, h: 452 },
+  { label: 'ANTHROPIC', x: 850, y: 178, w: 132, h: 114 },
+]) {
+  el('rect', { class: 'frame', x: f.x, y: f.y, width: f.w, height: f.h, rx: 12 });
+  el('text', { class: 'fl', x: f.x + 10, y: f.y + 16 }).textContent = f.label;
+}
+// where waiting work piles up in each lane: slips on the order rail, pizzas on the pass, boxes on the shelf
+const SHELF = { kitchen: { emo: '🧾', name: 'rail' }, manager: { emo: '🍕', name: 'pass' }, delivery: { emo: '📦', name: 'shelf' } };
+const SHELF_MAX = 10;
+const queueEl = {}, shelfEl = {};
+for (const lane of [{ id: 'desk', label: 'ORDER DESK', c: 'order', y: 75 }, ...Object.entries(ROLES).map(([id, R]) => ({ id, ...R }))]) {
+  const g = el('g', { class: `c-${lane.c}` });
+  el('rect', { class: 'lane', x: 468, y: lane.y - 44, width: 350, height: 94, rx: 10 }, g);
+  el('text', { class: 'll', x: 480, y: lane.y - 4 }, g).textContent = lane.label;
+  queueEl[lane.id] = el('text', { class: 'q', x: 480, y: lane.y + 14 }, g);
+  queueEl[lane.id].textContent = lane.id === 'desk' ? 'chats with you' : `0 on the ${SHELF[lane.id].name}`;
+  if (lane.id !== 'desk') {
+    el('rect', { class: 'shelfline', x: 476, y: lane.y + 47, width: 88, height: 2.5, rx: 1 }, g);
+    shelfEl[lane.id] = { g: el('g', {}, g), items: new Map(), y: lane.y };
+  }
+}
+const EDGES = [['customer', 'shop'], ['shop', 'orch'], ['orch', 'board']];
+for (const w of AGENTS) EDGES.push(['orch', w], [w, 'llm']);
+const edgeEl = {}, edgeUse = {};
+for (const [a, b] of EDGES) edgeEl[key(a, b)] = el('line', { class: 'edge', x1: NODES[a].x, y1: NODES[a].y, x2: NODES[b].x, y2: NODES[b].y });
+
+const nodeEl = {}, statusEl = {};
+for (const id in NODES) {
+  const n = NODES[id], w = n.w || DW;
+  const g = el('g', { class: `node c-${n.c}${AGENTS.includes(id) ? ' cold' : ''}` });
+  if (n.db) {
+    const x = n.x - w / 2, y = n.y - H / 2, ry = 7;
+    el('path', { class: 'shape', d: `M${x},${y + ry} v${H - ry * 2} a${w / 2},${ry} 0 0 0 ${w},0 v${-(H - ry * 2)} a${w / 2},${ry} 0 0 0 ${-w},0 a${w / 2},${ry} 0 0 0 ${w},0` }, g);
+  } else el('rect', { class: 'shape', x: n.x - w / 2, y: n.y - H / 2, width: w, height: H, rx: id === 'customer' ? 19 : 9 }, g);
+  el('text', { x: n.x, y: n.y + (n.db ? 3 : 0) }, g).textContent = `${n.emo} ${n.label}`;
+  statusEl[id] = el('text', { class: 'st', x: n.x, y: n.y + H / 2 + 12 }, g);
+  statusEl[id].textContent = n.cap;
+  nodeEl[id] = g;
+}
+const dotLayer = el('g', {});
+const bubbleEl = {};
+for (const id of ['customer', ...AGENTS]) {
+  const n = NODES[id], g = el('g', { class: `bubble c-${n.c}` });
+  const r = el('rect', { x: n.x - 50, y: n.y - H / 2 - 32, width: 100, height: 24, rx: 12 }, g);
+  el('path', { d: `M${n.x - 6},${n.y - H / 2 - 8.8} l6,7 l6,-7 z` }, g);
+  const t = el('text', { x: n.x, y: n.y - H / 2 - 20 }, g);
+  bubbleEl[id] = { g, r, t, n: 0 };
+}
+
+// ===================================================================================================================
+// A clock that can pause and change speed
+// ===================================================================================================================
+let simT = 0, last = performance.now(), paused = false, speed = 1;
+const waiters = [], frameFns = new Set(), active = {};
+function frame(now) {
+  if (!paused) simT += (now - last) * speed;
+  last = now;
+  for (const f of [...frameFns]) f();
+  for (let i = waiters.length - 1; i >= 0; i--) if (simT >= waiters[i].t) waiters.splice(i, 1)[0].r();
+  for (const id in active) {
+    const m = active[id];
+    if (!m.size) continue;
+    statusEl[id].textContent = id === 'llm'
+      ? `${m.size} request${m.size > 1 ? 's' : ''} running`
+      : [...m].map(([l, t]) => `${l} ${((simT - t) / 1000).toFixed(1)}s`).join(' · ');
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+const sleep = (ms) => new Promise((r) => waiters.push({ t: simT + ms, r }));
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// ===================================================================================================================
+// Effects
+// ===================================================================================================================
+function send(from, to, ms = 480) {
+  const a = NODES[from], b = NODES[to], k = key(from, to), line = edgeEl[k];
+  edgeUse[k] = (edgeUse[k] || 0) + 1; line.classList.add('on');
+  const dot = el('circle', { class: 'dot', r: 6, cx: a.x, cy: a.y }, dotLayer);
+  const t0 = simT;
+  return new Promise((done) => {
+    const f = () => {
+      const p = Math.min(1, (simT - t0) / ms), e = p < .5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
+      dot.setAttribute('cx', a.x + (b.x - a.x) * e);
+      dot.setAttribute('cy', a.y + (b.y - a.y) * e);
+      if (p < 1) return;
+      frameFns.delete(f); dot.remove();
+      sleep(250).then(() => { if (--edgeUse[k] === 0) line.classList.remove('on'); });
+      done();
+    };
+    frameFns.add(f);
+  });
+}
+function caption(id, text) { NODES[id].cap = text; if (!active[id]?.size) statusEl[id].textContent = text; }
+function busy(id, label) { (active[id] ||= new Map()).set(label, simT); nodeEl[id].classList.add('busy'); }
+function idle(id, label) {
+  const m = active[id]; if (!m) return;
+  m.delete(label);
+  if (!m.size) { nodeEl[id].classList.remove('busy'); statusEl[id].textContent = NODES[id].cap; }
+}
+function flash(id, cls) { nodeEl[id].classList.add(cls); sleep(1000).then(() => nodeEl[id].classList.remove(cls)); }
+function bubble(id, text, ms = 3000) {
+  const b = bubbleEl[id], n = NODES[id], my = ++b.n;
+  b.t.textContent = text;
+  const w = Math.max(60, b.t.getComputedTextLength() + 22);
+  b.r.setAttribute('x', n.x - w / 2); b.r.setAttribute('width', w);
+  b.g.classList.add('show');
+  sleep(ms).then(() => { if (b.n === my) b.g.classList.remove('show'); });
+}
+const say = (s) => (document.getElementById('stage').textContent = s);
+const clock = () => new Date(Date.UTC(2026, 11, 1, 18, 30, 0) + simT).toISOString();
+
+// ===================================================================================================================
+// Shop talk (what agents say, in plain words) and the console (what moved, with data)
+// ===================================================================================================================
+const talkBox = document.getElementById('talk'), conBox = document.getElementById('console');
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function trim(box) { while (box.children.length > 160) box.firstElementChild.remove(); }
+function talk(who, id, text, name) {
+  const n = NODES[who], d = document.createElement('div');
+  d.className = 'msg new' + (who === 'customer' ? ' cust' : '');
+  d.innerHTML = `<span class="av">${n.emo}</span><div><span class="who p-${n.c}">${esc(name || n.label)}</span>${id ? `<span class="tag">#${id}</span>` : ''}` +
+    `<span class="tm">${clock().slice(11, 19)}</span><div class="txt">${esc(text)}</div></div>`;
+  talkBox.appendChild(d); trim(talkBox);
+}
+function log(part, html, data, ms) {
+  const ln = document.createElement('div');
+  ln.className = 'ln new';
+  ln.innerHTML = `<span class="t">${clock().slice(11, 21)}</span> <span class="p p-${NODES[part].c}">${part}</span>${html}${ms ? `<span class="ms">${(ms / 1000).toFixed(1)} s</span>` : ''}`;
+  conBox.appendChild(ln);
+  if (data) { const d = document.createElement('div'); d.className = 'data'; d.textContent = typeof data === 'string' ? data : JSON.stringify(data); conBox.appendChild(d); }
+  trim(conBox);
+}
+
+// ===================================================================================================================
+// Menu and prices: plain code, never the AI's words
+// ===================================================================================================================
+const TOPS = ['pepperoni', 'mushrooms', 'olives', 'peppers', 'onion', 'ham', 'pineapple', 'basil', 'extra cheese'];
+const SYN = { pepperoni: 'pepperoni', mushrooms: 'mushrooms?', olives: 'olives?', peppers: 'peppers?\\b|capsicum', onion: 'onions?',
+              ham: 'ham', pineapple: 'pineapple', basil: 'basil', 'extra cheese': '(?:extra )?cheese' };
+const BASE = { small: 9, medium: 12, large: 15 };
+const priceOf = (p) => BASE[p.size] + 1.5 * p.toppings.length;
+const money = (n) => `$${n.toFixed(2)}`;
+const desc = (p) => `${p.size || ''} ${p.toppings.length ? p.toppings.join(', ') : 'pizza'}${p.crust === 'thin' ? ', thin crust' : ''}`.trim();
+const shortOf = (p) => `${p.size[0].toUpperCase()} ${p.toppings.join(' + ') || 'cheese'}${p.crust === 'thin' ? ' · thin' : ''}`;
+
+// ===================================================================================================================
+// The Order Board
+// ===================================================================================================================
+const tickets = {};
+const COLS = [
+  { name: 'Kitchen',   c: 'kitchen',  wait: ['REJECTED', 'NEW'],    work: ['COOKING'] },
+  { name: 'Manager',   c: 'manager',  wait: ['WAITING_INSPECTION'], work: ['INSPECTING'] },
+  { name: 'Delivery',  c: 'delivery', wait: ['APPROVED'],           work: ['OUT_FOR_DELIVERY'] },
+  { name: 'Delivered', c: 'web',      done: ['DELIVERED'] },
+];
+const kanban = document.getElementById('kanban');
+const waitingFor = (statuses) => Object.values(tickets).filter((t) => statuses.includes(t.status))
+  .sort((a, b) => statuses.indexOf(a.status) - statuses.indexOf(b.status) || a.since - b.since);
+function setStatus(t, status, worker = null) {
+  t.status = status; t.since = simT; t.worker = worker; t.history.push(status);
+  drawBoard(t.id);
+  if (t.you) yourTicketChanged(t);
+}
+function card(t, changed, working) {
+  const right = working ? `<span class="w">${esc(NODES[t.worker].label)}</span>`
+    : t.status === 'REJECTED' ? '<span class="w">↺ remake</span>'
+    : t.you ? '<span class="w" style="color:var(--human)">you</span>' : '';
+  return `<div class="tk${working ? ' working' : ''}${t.status === 'REJECTED' ? ' rej' : ''}${t.you ? ' you' : ''}${t.id === changed ? ' new' : ''}" title="${esc(t.history.join(' → '))}">` +
+    `<b>#${t.id}</b><span class="nm">${esc(t.short)}</span>${right}</div>`;
+}
+function list(arr, changed, working, max) {
+  return arr.slice(0, max).map((t) => card(t, changed, working)).join('') + (arr.length > max ? `<div class="more">+${arr.length - max} more</div>` : '');
+}
+function drawBoard(changed) {
+  kanban.innerHTML = COLS.map((col) => {
+    if (col.done) {
+      const done = waitingFor(col.done).reverse();
+      return `<div class="col c-${col.c}"><h3>${col.name}<span>${done.length}</span></h3>${list(done, changed, false, 7) || '<div class="none">none yet</div>'}</div>`;
+    }
+    const waiting = waitingFor(col.wait), working = waitingFor(col.work);
+    return `<div class="col c-${col.c}"><h3>${col.name}<span>${waiting.length} waiting</span></h3>` +
+      `<div class="sub">WORKING</div>${list(working, changed, true, 3) || '<div class="none">nobody busy</div>'}` +
+      `<div class="sub">WAITING</div>${list(waiting, changed, false, 4) || '<div class="none">queue empty</div>'}</div>`;
+  }).join('');
+  for (const r in ROLES) {
+    const waiting = waitingFor(ROLES[r].take), n = waiting.length;
+    queueEl[r].textContent = `${n} on the ${SHELF[r].name}${n > SHELF_MAX ? ` (${SHELF_MAX} shown)` : ''}`;
+    queueEl[r].classList.toggle('busyq', n >= 3);
+    drawShelf(r, waiting.slice(0, SHELF_MAX));
+  }
+}
+// the pile: oldest (next to be taken) at bottom left; new arrivals pop in; your ticket glows pink
+function drawShelf(r, list) {
+  const S = shelfEl[r], keep = new Set(list.map((t) => t.id));
+  for (const [id, e] of S.items) if (!keep.has(id)) { e.remove(); S.items.delete(id); }
+  list.forEach((t, i) => {
+    let e = S.items.get(t.id);
+    if (!e) {
+      e = el('text', { class: 'item pop' }, S.g);
+      e.textContent = t.status === 'REJECTED' ? '🔁' : SHELF[r].emo;
+      el('title', {}, e).textContent = `#${t.id} ${t.short}${t.status === 'REJECTED' ? ' (remake)' : ''}`;
+      S.items.set(t.id, e);
+    }
+    e.setAttribute('x', 486 + (i % 5) * 17);
+    e.setAttribute('y', S.y + (i < 5 ? 38 : 23));
+    e.classList.toggle('you', !!t.you);
+  });
+}
+drawBoard();
+let nextId = 17;
+function newTicket(p, address, eta, extra = {}) {
+  return { id: nextId++, pizza: structuredClone(p), short: shortOf(p), address, price: priceOf(p), eta,
+           mistake: Math.random() < 0.3, attempts: 0, history: [], status: null, ...extra };
+}
+
+// ===================================================================================================================
+// Agent sessions: started once when the shop opens, then reused for every ticket
+// ===================================================================================================================
+// one Claude Code program per worker: what the WORKERS tab lists
+const MODEL = { desk: 'haiku', 'kitchen-1': 'sonnet', 'kitchen-2': 'sonnet', manager: 'sonnet', 'driver-1': 'haiku', 'driver-2': 'haiku' };
+const prog = {};
+for (const w of AGENTS) prog[w] = { state: 'not started', now: '', since: 0, pid: 0, sid: '', sessions: 0 };
+let pidNext = 4812;
+function setProg(w, state, now = '') { Object.assign(prog[w], { state, now, since: simT }); }
+
+const done = {}, ready = {};
+async function openSession(w, refresh) {
+  nodeEl[w].classList.add('cold');
+  setProg(w, refresh ? 'restarting' : 'starting');
+  busy(w, refresh ? 'refreshing' : 'starting');
+  log('orch', `${refresh ? 'refreshes' : 'opens'} a session for <b>${NODES[w].label}</b>`, `ClaudeSDKClient(system_prompt = agents/${PROMPT[w]})  · one Claude Code process, kept running`);
+  await send('orch', w, 400);
+  await send(w, 'llm', 400);
+  const ms = rnd(2600, 3600);
+  await sleep(ms);
+  await send('llm', w, 400);
+  idle(w, refresh ? 'refreshing' : 'starting');
+  nodeEl[w].classList.remove('cold');
+  done[w] = 0;
+  Object.assign(prog[w], { pid: pidNext++, sid: Math.random().toString(16).slice(2, 6), sessions: prog[w].sessions + 1 });
+  setProg(w, 'ready');
+  caption(w, 'session ready');
+  log(w, `session ready`, null, ms + 1200);
+}
+const sessionsUp = Promise.all(AGENTS.map(async (w, i) => { await sleep(i * 250); await openSession(w); ready[w] = true; }))
+  .then(() => say('Shop is open. Order on the left, or watch the walk-ins.'));
+
+// ===================================================================================================================
+// Walk-in customers (simulated): they use the order form, so their orders go straight onto the board
+// ===================================================================================================================
+const WALKINS = [
+  { p: { size: 'large', crust: 'thin', toppings: ['pepperoni', 'extra cheese'] }, a: '12 Elm St', eta: 14, mistake: true },
+  { p: { size: 'medium', crust: 'classic', toppings: ['basil'] }, a: '4 Oak Ave', eta: 9, mistake: false },
+  { p: { size: 'small', crust: 'classic', toppings: ['ham', 'pineapple'] }, a: '88 Pine Rd', eta: 12 },
+  { p: { size: 'large', crust: 'classic', toppings: ['mushrooms', 'peppers', 'olives'] }, a: '7 Lake View', eta: 16 },
+  { p: { size: 'medium', crust: 'thin', toppings: ['ham', 'mushrooms'] }, a: '23 Hill St', eta: 11 },
+  { p: { size: 'large', crust: 'classic', toppings: ['pepperoni', 'onion'] }, a: '51 River Rd', eta: 18 },
+  { p: { size: 'small', crust: 'classic', toppings: ['pepperoni'] }, a: '30 Park Ln', eta: 8 },
+  { p: { size: 'medium', crust: 'classic', toppings: ['mushrooms', 'olives'] }, a: '9 Bay St', eta: 10 },
+];
+let walkI = 0;
+async function walkIn() {
+  const m = WALKINS[walkI++ % WALKINS.length];
+  const t = newTicket(m.p, m.a, m.eta, walkI <= WALKINS.length && m.mistake !== undefined ? { mistake: m.mistake } : {});
+  bubble('customer', `🍕 walk-in #${t.id}`);
+  talk('customer', t.id, `(order form) ${desc(t.pizza)}, to ${t.address}`, 'Walk-in customer');
+  await send('customer', 'shop');
+  await send('shop', 'orch');
+  log('shop', 'POST /orders  (order form)', { pizza: t.pizza, address: t.address });
+  log('orch', `#${t.id} checked by code, priced ${money(t.price)}`);
+  await send('orch', 'board', 380);
+  tickets[t.id] = t;
+  setStatus(t, 'NEW');
+  log('board', `#${t.id} → <b>NEW</b>`, { pizza: t.pizza, address: t.address, price: t.price });
+}
+
+// ===================================================================================================================
+// What each queue role does with a ticket. In the real system this is the agent's JSON answer; here it's made up.
+// ===================================================================================================================
+function cook(t) {
+  const p = structuredClone(t.pizza);
+  t.attempts++;
+  if (t.attempts === 1 && t.mistake) {
+    if (p.toppings.length >= 2) { const miss = p.toppings.pop(); t.fix = `added the ${miss}`; }
+    else { p.size = p.size === 'small' ? 'medium' : 'small'; t.fix = `made it ${t.pizza.size}`; }
+  }
+  t.made = p;
+  return p;
+}
+function inspect(t) {   // the Manager really compares the ticket with what the kitchen says it made
+  const a = t.pizza, b = t.made, missing = a.toppings.filter((x) => !b.toppings.includes(x));
+  if (missing.length) return `Ticket asks for ${missing.join(', ')}. Not on the pizza.`;
+  if (a.size !== b.size) return `Ticket says ${a.size}, this is ${b.size}.`;
+  if (a.crust !== b.crust) return `Ticket says ${a.crust} crust, this is ${b.crust}.`;
+  return null;
+}
+const WORK = {
+  kitchen: (t) => {
+    const second = t.attempts >= 1, made = cook(t);
+    return {
+      result: { attempt: t.attempts, made, bake_minutes: Math.round(rnd(9, 12)) },
+      say: second ? `Remade #${t.id}, ${t.fix}. Ready for checking.` : `#${t.id} is out of the oven. Ready for checking.`,
+      bub: second ? `🔁 #${t.id} remade` : `🍕 #${t.id} out of the oven`, next: 'WAITING_INSPECTION',
+    };
+  },
+  manager: (t) => {
+    const note = inspect(t);
+    if (note) {
+      t.lastNote = note;
+      return { result: { result: 'REJECTED', note }, say: `#${t.id}: ${note} Back to the kitchen!`, bub: `❌ #${t.id} back to kitchen`, next: 'REJECTED', verdict: 'bad' };
+    }
+    return { result: { result: 'APPROVED', note: 'Matches the ticket.' }, say: `#${t.id} matches the ticket. Good to go.`, bub: `✅ #${t.id} approved`, next: 'APPROVED', verdict: 'ok' };
+  },
+  delivery: (t) => ({
+    result: { eta_minutes: t.eta, route: `via Main St → ${t.address}`, message: `On my way! About ${t.eta} minutes.` },
+    say: `Taking #${t.id} to ${t.address}, about ${t.eta} minutes.`,
+    bub: `🛵 #${t.id} → ${t.address}`, next: 'DELIVERED',
+  }),
+};
+const TASK = {
+  kitchen: (t) => (t.attempts ? `Remake #${t.id}. Manager says: '${t.lastNote}'` : `Make ticket #${t.id}`),
+  manager: (t) => `Inspect #${t.id}: ticket vs kitchen report`,
+  delivery: (t) => `Deliver #${t.id} to ${t.address}`,
+};
+async function tellCustomer(t, text, from) {
+  await send('orch', 'shop', 400);
+  log('orch', `update for #${t.id} → shop page`, { text });
+  await send('shop', 'customer', 400);
+  if (t.you) addChat('agent', text, from);
+  else talk('shop', t.id, text, 'Shop page → walk-in');
+}
+
+// ===================================================================================================================
+// The dispatcher: the Orchestrator's loop. Nobody waits for anybody.
+// ===================================================================================================================
+const free = {}, onBreak = {};
+let calls = 0;
+// click a queue worker on the map: on a break it finishes its current ticket, then takes no new ones
+for (const r in ROLES) for (const w of ROLES[r].workers) {
+  nodeEl[w].classList.add('worker');
+  nodeEl[w].addEventListener('click', () => {
+    onBreak[w] = !onBreak[w];
+    nodeEl[w].classList.toggle('onbreak', onBreak[w]);
+    caption(w, onBreak[w] ? '☕ on break · click to return' : `session · ${done[w] || 0} tickets`);
+    bubble(w, onBreak[w] ? '☕ taking a break' : '💪 back to work');
+    talk(w, null, onBreak[w] ? 'Taking a break. (Program stays open, just no new tickets.)' : 'Back to work!');
+    log('orch', `${NODES[w].label} ${onBreak[w] ? 'on a break: gets no new tickets' : 'back: can take tickets again'}`);
+  });
+}
+function dispatch() {
+  for (const r in ROLES) {
+    for (const w of ROLES[r].workers) {
+      if (!ready[w] || free[w] === false || onBreak[w] || calls >= MAX_CALLS) continue;
+      const t = waitingFor(ROLES[r].take)[0];
+      if (!t) break;
+      free[w] = false; calls++;           // claim it now, in one step, so no other worker can take the same ticket
+      const task = TASK[r](t);
+      setStatus(t, ROLES[r].doing, w);
+      job(r, w, t, task);
+    }
+  }
+}
+async function job(role, w, t, task) {
+  const R = ROLES[role], tag = `#${t.id}`, name = NODES[w].label;
+  say(`${tag}: ${name} picks it up`);
+  await send('orch', 'board', 350);
+  log('board', `${tag} → <b>${R.doing}</b>  claimed by ${name}`, { status: R.doing, worker: w });
+  await send('orch', w);
+  log('orch', `sends ${tag} to <b>${name}</b>'s open session`, { message: task, ticket: { pizza: t.pizza, address: t.address } });
+  busy(w, tag);
+
+  setProg(w, 'thinking', tag);
+  await send(w, 'llm');
+  busy('llm', tag + w);
+  const ms = rnd(...R.ms);
+  await sleep(ms);
+  idle('llm', tag + w);
+  calls--;
+  await send('llm', w);
+  setProg(w, 'ready', role === 'delivery' ? `🛵 driving ${tag} (no AI)` : '');
+  log('llm', `answered ${name} for ${tag}  (warm session)`, null, ms);
+
+  const out = WORK[role](t);
+  if (out.verdict) flash(w, out.verdict);
+  bubble(w, out.bub);
+  talk(w, t.id, out.say);
+  idle(w, tag);
+  await send(w, 'orch');
+  const v = out.verdict === 'ok' ? ' <span class="okc">✓ APPROVED</span>' : out.verdict === 'bad' ? ' <span class="badc">✗ REJECTED</span>' : '';
+  log(w, `returns JSON for ${tag}${v}`, { ...out.result, say: out.say });
+
+  if (role === 'delivery') {
+    say(`${tag}: ${name} is on the road`);
+    busy(w, `🛵 ${tag}`);
+    await tellCustomer(t, out.result.message, w);
+    await sleep(t.eta * 450);           // the drive is not an AI call: the driver is just busy until the ETA is up
+    idle(w, `🛵 ${tag}`);
+    bubble(w, `🏠 ${tag} delivered`);
+    talk(w, t.id, `Delivered #${t.id} to ${t.address}.`);
+    await send(w, 'orch');
+    log(w, `${tag} handed over at ${t.address}`);
+  }
+
+  await send('orch', 'board', 350);
+  setStatus(t, out.next);
+  log('board', `${tag} → <b>${out.next}</b>`, out.result);
+  if (role === 'delivery') tellCustomer(t, 'Delivered. Enjoy your pizza! 🍕', w);
+
+  done[w]++;
+  setProg(w, 'ready');
+  caption(w, onBreak[w] ? '☕ on break · click to return' : `session · ${done[w]} ticket${done[w] > 1 ? 's' : ''}`);
+  if (done[w] >= REFRESH_AFTER) await openSession(w, true);  // keep its memory short: no mixing up old tickets
+  free[w] = true;
+}
+(async function dispatcherLoop() { for (;;) { dispatch(); await sleep(300); } })();
+
+let auto = true;
+(async function arrivals() {
+  await sessionsUp;
+  await sleep(2500);
+  for (;;) { if (auto) walkIn(); await sleep(rnd(9000, 13000)); }
+})();
+
+// ===================================================================================================================
+// You, the customer: the order form and the chat change the same draft (like the cake shop's chat + panel)
+// ===================================================================================================================
+const draft = { size: null, crust: 'classic', toppings: [], address: '' };
+let you = null;   // your placed ticket
+const $ = (id) => document.getElementById(id);
+const chatBox = $('chat');
+function addChat(kind, text, from) {
+  const d = document.createElement('div');
+  d.className = `cm ${kind}`;
+  if (kind === 'desk' || kind === 'agent') {
+    const n = NODES[from || 'desk'];
+    d.classList.add(`c-${n.c}`);
+    d.innerHTML = `<span class="from">${n.emo} ${esc(n.label)}</span>${esc(text)}`;
+  } else d.textContent = text;
+  chatBox.appendChild(d);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+const chips = $('chips');
+chips.innerHTML = TOPS.map((t) => `<button class="chip" data-t="${t}">${t}</button>`).join('');
+function renderBuilder() {
+  document.querySelectorAll('.seg').forEach((s) => s.querySelectorAll('button').forEach((b) => b.classList.toggle('on', draft[s.dataset.f] === b.dataset.v)));
+  chips.querySelectorAll('.chip').forEach((b) => b.classList.toggle('on', draft.toppings.includes(b.dataset.t)));
+  if (document.activeElement !== $('addr')) $('addr').value = draft.address;
+  $('total').innerHTML = draft.size ? `${money(priceOf(draft))} <small>${desc(draft)}</small>` : '<small>Pick a size to see the price</small>';
+  $('place').disabled = !!missing().length;
+}
+const missing = () => [!draft.size && 'a size', !draft.toppings.length && 'toppings', !draft.address && 'the delivery address'].filter(Boolean);
+function nextAsk() {
+  if (!draft.size) return 'What size would you like: small, medium or large?';
+  if (!draft.toppings.length) return 'Which toppings?';
+  if (!draft.address) return "What's the delivery address?";
+  return `That's ${money(priceOf(draft))}. Say "place it" or press Place order.`;
+}
+
+// form changes: applied at once by code, noted in the chat, then the Order Desk acknowledges them
+let ackN = 0; const ackNotes = [];
+function formChanged(note) {
+  renderBuilder();
+  addChat('note', `you changed: ${note}`);
+  ackNotes.push(note);
+  const my = ++ackN;
+  sleep(1300).then(() => { if (my === ackN) deskTurn('form', ackNotes.splice(0).join(', ')); });
+}
+document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => {
+  if (you) return;
+  const f = b.parentElement.dataset.f; draft[f] = b.dataset.v; formChanged(`${f} → ${b.dataset.v}`);
+}));
+chips.onclick = (e) => {
+  const b = e.target.closest('.chip'); if (!b || you) return;
+  const t = b.dataset.t, has = draft.toppings.includes(t);
+  draft.toppings = has ? draft.toppings.filter((x) => x !== t) : [...draft.toppings, t];
+  formChanged(`${has ? '−' : '+'} ${t}`);
+};
+$('addr').onchange = () => { draft.address = $('addr').value.trim(); formChanged(`address → ${draft.address || '(empty)'}`); };
+$('place').onclick = () => { if (!missing().length) { addChat('note', 'you pressed Place order'); deskTurn('place', ''); } };
+$('composer').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('msg').value.trim(); if (!text) return;
+  $('msg').value = '';
+  addChat('me', text);
+  deskTurn('chat', text);
+};
+$('again').onclick = () => {
+  you = null; Object.assign(draft, { size: null, crust: 'classic', toppings: [], address: '' });
+  $('track').hidden = true; $('builder').hidden = false; renderBuilder();
+  deskTurn('chat', 'hi');
+};
+
+// a tiny keyword reader that stands in for Claude in this simulation
+function parse(text) {
+  const s = text.toLowerCase(), out = { add: [], remove: [] };
+  const sz = s.match(/\b(small|medium|large)\b/); if (sz) out.size = sz[1];
+  if (/\bthin\b/.test(s)) out.crust = 'thin'; else if (/\b(classic|regular|normal|thick)\b/.test(s)) out.crust = 'classic';
+  for (const t of TOPS) {
+    const neg = new RegExp(`\\b(no|without|remove|minus|hold the|take off|drop)\\s+(the\\s+)?(${SYN[t]})`);
+    if (neg.test(s)) out.remove.push(t);
+    else if (new RegExp(`\\b(${SYN[t]})`).test(s)) out.add.push(t);
+  }
+  const a = text.match(/\d+\s+[A-Za-z][A-Za-z ]*?\s(St|Street|Ave|Avenue|Rd|Road|Ln|Lane|Dr|Drive|Way|View|Blvd)\b/i); if (a) out.address = a[0];
+  out.place = /\b(place|confirm|that'?s (all|it)|go ahead|order it|send it)\b/.test(s);
+  out.where = /\b(where|status|how long|eta|ready|when)\b/.test(s);
+  out.menu = /\b(menu|toppings do you|what do you have|options)\b/.test(s);
+  out.changes = out.add.length || out.remove.length || out.size || out.crust;
+  return out;
+}
+function statusWords(t) {
+  switch (t.status) {
+    case 'NEW': { const pos = waitingFor(ROLES.kitchen.take).indexOf(t) + 1; return `waiting for a free cook (number ${pos} in the kitchen queue)`; }
+    case 'REJECTED': return 'being remade: the manager caught a mistake';
+    case 'COOKING': return `in the oven with ${NODES[t.worker].label}`;
+    case 'WAITING_INSPECTION': return "out of the oven, waiting for the manager's check";
+    case 'INSPECTING': return 'being checked by the manager';
+    case 'APPROVED': return 'checked and waiting for a driver';
+    case 'OUT_FOR_DELIVERY': return `on the way, about ${t.eta} minutes`;
+    case 'DELIVERED': return 'delivered. Enjoy!';
+  }
+}
+// what the Order Desk decides. Returns its reply, a bubble, and (maybe) a board write.
+function deskThink(kind, text) {
+  if (kind === 'place') return place();
+  if (you) {
+    const p = parse(text);
+    if (p.changes) {
+      if (you.status !== 'NEW') return { reply: `Sorry, #${you.id} is already ${statusWords(you)}, so I can't change it any more.`, bub: `🙅 too late for #${you.id}` };
+      // still waiting in the queue: change the ticket now, before a cook claims it
+      const pz = you.pizza;
+      if (p.size) pz.size = p.size; if (p.crust) pz.crust = p.crust;
+      pz.toppings = [...new Set([...pz.toppings.filter((x) => !p.remove.includes(x)), ...p.add])];
+      you.price = priceOf(pz); you.short = shortOf(pz);
+      return { reply: `Done! #${you.id} is now ${desc(pz)}, changed before the kitchen started. New total ${money(you.price)}.`,
+               bub: `✏️ #${you.id} changed`, action: { update_ticket: you.id, pizza: pz },
+               write: async () => { await send('orch', 'board', 380); drawBoard(you.id); updateTrack(); log('board', `#${you.id} updated (still NEW)`, { pizza: pz, price: you.price }); } };
+    }
+    return { reply: `#${you.id} is ${statusWords(you)}.`, bub: `📋 checked #${you.id}` };
+  }
+  if (kind === 'form') return { reply: `Got it: ${desc(draft)}. ${nextAsk()}`, bub: '👍 noted' };
+  const p = parse(text);
+  if (p.menu) return { reply: `Toppings: ${TOPS.join(', ')}. Sizes small, medium, large; classic or thin crust.`, bub: '📜 menu' };
+  if (p.size) draft.size = p.size;
+  if (p.crust) draft.crust = p.crust;
+  if (p.add.length || p.remove.length) draft.toppings = [...new Set([...draft.toppings.filter((x) => !p.remove.includes(x)), ...p.add])];
+  if (p.address) draft.address = p.address;
+  renderBuilder();
+  if (p.place) return missing().length ? { reply: `Almost! I still need ${missing().join(' and ')}.`, bub: '❓ need more' } : place();
+  if (!p.changes && !p.address) {
+    return draft.size || draft.toppings.length
+      ? { reply: `Sorry, I didn't catch that. ${nextAsk()}`, bub: '🤔' }
+      : { reply: 'Hi! What would you like? For example "large pepperoni, thin crust".', bub: '👋 hello' };
+  }
+  return { reply: `Got it: ${desc(draft)}${draft.address ? `, to ${draft.address}` : ''}. ${nextAsk()}`, bub: '✍️ noted', action: { update_draft: structuredClone(draft) } };
+}
+function place() {
+  const t = newTicket(draft, draft.address, Math.round(rnd(9, 16)), { you: true });
+  you = t;
+  return {
+    reply: `Order #${t.id} placed: ${desc(t.pizza)}, to ${t.address}. ${money(t.price)}. It's on the board for the kitchen now. Ask me anytime where it is.`,
+    bub: `📌 #${t.id} on the board`, action: { place_order: t.id },
+    write: async () => {
+      await send('orch', 'board', 380);
+      tickets[t.id] = t;
+      setStatus(t, 'NEW');
+      log('board', `#${t.id} → <b>NEW</b>  (your order)`, { pizza: t.pizza, address: t.address, price: t.price });
+      $('builder').hidden = true; $('track').hidden = false; updateTrack();
+    },
+  };
+}
+// one Order Desk turn: message in through the shop page and Orchestrator, to the desk's open session, and back
+let deskChain = Promise.resolve();
+function deskTurn(kind, text) { deskChain = deskChain.then(() => deskTurnNow(kind, text)); }
+async function deskTurnNow(kind, text) {
+  await sessionsUp;
+  $('typing').textContent = 'Order Desk is typing…';
+  if (kind === 'chat') { bubble('customer', `💬 "${text.length > 22 ? text.slice(0, 21) + '…' : text}"`); talk('customer', you?.id, text, 'You'); }
+  await send('customer', 'shop', 350);
+  await send('shop', 'orch', 350);
+  log('shop', `POST /chat${kind === 'form' ? '  (order form change)' : kind === 'place' ? '  (Place order button)' : ''}`, kind === 'form' ? { form_change: text } : kind === 'chat' ? { text } : null);
+  if (you) { await send('orch', 'board', 300); log('board', `read #${you.id} for the Order Desk`, { status: you.status }); }
+  await send('orch', 'desk', 400);
+  log('orch', `→ Order Desk's open session`, you ? { message: text, ticket: { id: you.id, status: you.status, pizza: you.pizza } } : { message: text || kind, draft });
+  busy('desk', 'chat');
+  setProg('desk', 'thinking', 'your chat');
+  await send('desk', 'llm', 400);
+  busy('llm', 'desk');
+  const ms = rnd(900, 1500);
+  await sleep(ms);
+  idle('llm', 'desk');
+  await send('llm', 'desk', 400);
+  setProg('desk', 'ready');
+  done.desk++;
+  log('llm', 'answered Order Desk  (warm session)', null, ms);
+  const r = deskThink(kind, text);
+  bubble('desk', r.bub);
+  talk('desk', you?.id, r.reply);
+  idle('desk', 'chat');
+  await send('desk', 'orch', 400);
+  log('desk', 'returns JSON', { reply: r.reply, ...(r.action || {}) });
+  await send('orch', 'shop', 350);
+  await send('shop', 'customer', 350);
+  $('typing').textContent = '';
+  addChat('desk', r.reply);
+  if (r.write) await r.write();   // the board write follows the reply, so the chat reads in order
+}
+
+// your ticket changing on the board shows up on your phone
+const STEPS = ['Placed', 'Kitchen', 'Check', 'On the way', 'Delivered'];
+const STEP_OF = { NEW: 0, REJECTED: 1, COOKING: 1, WAITING_INSPECTION: 2, INSPECTING: 2, APPROVED: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 4 };
+function updateTrack() {
+  if (!you || !you.status) return;
+  const s = STEP_OF[you.status];
+  $('t-what').innerHTML = `<b>#${you.id}</b> · ${esc(desc(you.pizza))} · ${money(you.price)}`;
+  $('t-steps').innerHTML = STEPS.map((n, i) => `<span class="${i < s || you.status === 'DELIVERED' ? 'done' : i === s ? 'cur' : ''}">${n}</span>`).join('');
+  $('t-now').textContent = `Now: ${statusWords(you)}`;
+  $('t-again').hidden = you.status !== 'DELIVERED';
+}
+function yourTicketChanged(t) {
+  updateTrack();
+  const w = t.worker && NODES[t.worker];
+  if (t.status === 'COOKING') addChat('note', `${w.emo} ${w.label} started your pizza${t.attempts ? ' again' : ''}`);
+  if (t.status === 'REJECTED') addChat('note', `🕵️ The manager sent it back: ${t.lastNote} It will be remade.`);
+  if (t.status === 'APPROVED') addChat('note', "✅ Passed the manager's check");
+  if (t.status === 'OUT_FOR_DELIVERY') addChat('note', `${w.emo} ${w.label} picked it up`);
+}
+renderBuilder();
+deskTurn('chat', 'hi');
+
+// ===================================================================================================================
+// WORKERS tab: the six Claude Code programs the Orchestrator keeps running
+// ===================================================================================================================
+const wkBox = $('workers');
+function drawWorkers() {
+  const rows = AGENTS.map((w) => {
+    const p = prog[w], n = NODES[w], t = ((simT - p.since) / 1000).toFixed(1);
+    const pill = p.state === 'thinking' ? 'busy' : p.state === 'ready' && !onBreak[w] ? 'ready' : '';
+    const state = p.state === 'ready' && onBreak[w] ? 'ready · ☕ on break' : p.state;
+    const use = w === 'desk' ? `${done.desk || 0} chat turns` : `${done[w] || 0} / ${REFRESH_AFTER} tickets`;
+    return `<tr class="c-${n.c}${p.state === 'thinking' ? ' on' : ''}"><td class="nm">${n.emo} ${esc(n.label)}` +
+      `<span class="sid">${p.pid ? `pid ${p.pid} · session ${p.sid}${p.sessions > 1 ? ` (no. ${p.sessions})` : ''}` : 'no program yet'}</span></td>` +
+      `<td>${MODEL[w]}</td><td><span class="pill ${pill}">${state}</span>` +
+      `${p.state !== 'ready' || p.now ? `<span class="sid">${p.now ? esc(p.now) + ' · ' : ''}${t} s</span>` : ''}</td>` +
+      `<td>${use}</td></tr>`;
+  }).join('');
+  const up = AGENTS.filter((w) => prog[w].pid && prog[w].state !== 'starting' && prog[w].state !== 'restarting').length;
+  wkBox.innerHTML = `<table><tr><th>WORKER</th><th>MODEL</th><th>PROGRAM</th><th>SESSION USE</th></tr>${rows}</table>` +
+    `<div class="foot"><b>${up} of ${AGENTS.length}</b> Claude Code programs running, started once when the shop opened. ` +
+    `A ticket is sent into an open program; nothing is started per request.<br>` +
+    `Kitchen, Manager and Driver requests thinking now: <b>${calls} of max ${MAX_CALLS}</b>. ` +
+    `A worker's program is replaced with a fresh one after ${REFRESH_AFTER} tickets.</div>`;
+}
+(async function workersLoop() { for (;;) { if (!wkBox.hidden) drawWorkers(); await sleep(250); } })();
+
+// ===================================================================================================================
+// Controls
+// ===================================================================================================================
+$('add').onclick = () => walkIn();
+$('rush').onclick = async () => { for (let k = 0; k < 4; k++) { walkIn(); await sleep(700); } };
+$('auto').onclick = () => { auto = !auto; $('auto').textContent = `Walk-ins: ${auto ? 'on' : 'off'}`; $('auto').classList.toggle('on', auto); };
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? '▶ Resume' : '⏸ Pause'; $('pause').classList.toggle('on', paused); };
+document.querySelectorAll('[data-speed]').forEach((b) => (b.onclick = () => {
+  speed = +b.dataset.speed;
+  document.querySelectorAll('[data-speed]').forEach((x) => x.classList.toggle('on', x === b));
+}));
+$('restart').onclick = () => location.reload();
+document.querySelectorAll('.tab').forEach((b) => (b.onclick = () => {
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === b));
+  talkBox.hidden = b.dataset.tab !== 'talk';
+  conBox.hidden = b.dataset.tab !== 'console';
+  wkBox.hidden = b.dataset.tab !== 'workers';
+  if (!wkBox.hidden) drawWorkers();
+}));
+</script>
+</body>
+</html>

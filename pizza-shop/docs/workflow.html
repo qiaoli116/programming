@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pizza Shop – Multi-Agent Workflow</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d2330; --muted: #5d6677; --line: #c9cfd9; --soft-line: #dde1e8;
+    --accent: #2563eb; --accent-soft: #e3ecff;
+    --order: #2563eb; --order-bg: #e3ecff;
+    --kitchen: #c2410c; --kitchen-bg: #fdebdc;
+    --manager: #7c3aed; --manager-bg: #efe7fe;
+    --delivery: #067647; --delivery-bg: #dcf5e7;
+    --reject: #b42318; --code-bg: #eceef2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151c; --card: #1a1f2a; --text: #e6e9ef; --muted: #9aa3b5; --line: #3a4254; --soft-line: #2c3342;
+      --accent: #6b9bff; --accent-soft: #1d2a47;
+      --order: #8ab4ff; --order-bg: #1d2a47;
+      --kitchen: #fb9a5b; --kitchen-bg: #3a2517;
+      --manager: #b794f6; --manager-bg: #2a2140;
+      --delivery: #4ade80; --delivery-bg: #16301f;
+      --reject: #ff9a8f; --code-bg: #262c39;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 28px 60px; }
+  h1 { margin: 0 0 4px; font-size: 1.9rem; }
+  h2 { margin: 44px 0 12px; font-size: 1.35rem; }
+  .lede { color: var(--muted); margin: 0 0 24px; max-width: 760px; }
+  .card { background: var(--card); border: 1px solid var(--soft-line); border-radius: 14px; padding: 20px; }
+  code, pre { font: .85em ui-monospace, Consolas, monospace; }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 0; line-height: 1.5; }
+
+  /* ---- diagram ---- */
+  svg { width: 100%; height: auto; display: block; }
+  svg text { fill: var(--text); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .node rect { fill: var(--card); stroke: var(--line); stroke-width: 1.5; transition: stroke-width .25s, filter .25s; }
+  .node .emoji { font-size: 30px; }
+  .node .title { font-size: 15px; font-weight: 700; }
+  .node .sub { font-size: 11.5px; fill: var(--muted); }
+  .node.order rect    { fill: var(--order-bg);    stroke: var(--order); }
+  .node.kitchen rect  { fill: var(--kitchen-bg);  stroke: var(--kitchen); }
+  .node.manager rect  { fill: var(--manager-bg);  stroke: var(--manager); }
+  .node.delivery rect { fill: var(--delivery-bg); stroke: var(--delivery); }
+  .node.active rect { stroke-width: 4; filter: drop-shadow(0 0 8px rgba(37, 99, 235, .45)); }
+  .flow { stroke: var(--muted); stroke-width: 2.2; fill: none; marker-end: url(#arrow); transition: stroke .25s, stroke-width .25s; }
+  .flow.active { stroke: var(--accent); stroke-width: 3.5; }
+  .flow.reject { stroke: var(--reject); stroke-dasharray: 7 5; marker-end: url(#arrow-red); }
+  .flow.reject.active { stroke-width: 3.5; animation: dash 1s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -24; } }
+  .board-link { stroke: var(--muted); stroke-width: 1.4; stroke-dasharray: 3 4; fill: none; marker-start: url(#dot); marker-end: url(#dot); }
+  .lbl { font-size: 12px; fill: var(--muted); }
+  .lbl.red { fill: var(--reject); font-weight: 600; }
+  .bar rect { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+  .bar.orch rect { stroke-dasharray: 6 4; }
+  .bar .title { font-size: 14px; font-weight: 700; }
+  .bar .sub { font-size: 12px; fill: var(--muted); }
+  #token { transition: transform .8s cubic-bezier(.5, 0, .3, 1); }
+  #token text { font-size: 30px; }
+
+  /* ---- stepper ---- */
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+  button { font: inherit; font-size: .9rem; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .dots { display: flex; gap: 6px; margin-left: auto; }
+  .dots span { width: 10px; height: 10px; border-radius: 50%; background: var(--soft-line); cursor: pointer; }
+  .dots span.on { background: var(--accent); }
+  .step-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 14px; }
+  .step-panel h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  .step-panel p { margin: 0; color: var(--muted); }
+  .status-pill { display: inline-block; font: 600 .75rem ui-monospace, Consolas, monospace; padding: 2px 8px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); margin-bottom: 8px; }
+  @media (max-width: 800px) { .step-panel { grid-template-columns: 1fr; } }
+
+  /* ---- roles ---- */
+  .roles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 960px) { .roles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .role { border-top: 5px solid var(--c); }
+  .role h3 { margin: 0 0 2px; font-size: 1.05rem; }
+  .role .who { color: var(--muted); font-size: .85rem; margin-bottom: 10px; }
+  .role dl { margin: 0; font-size: .88rem; }
+  .role dt { font-weight: 700; color: var(--c); margin-top: 8px; }
+  .role dd { margin: 0; }
+
+  /* ---- states ---- */
+  .states { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: .82rem ui-monospace, Consolas, monospace; }
+  .states .s { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); }
+  .states .s.bad { border-color: var(--reject); color: var(--reject); }
+  .states .arr { color: var(--muted); }
+
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+  ul.qs { margin: 0; padding-left: 20px; }
+  ul.qs li { margin-bottom: 8px; }
+  ul.qs b { color: var(--text); }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>🍕 Pizza Shop — AI agents working a shift together</h1>
+  <p class="lede">Four AI agents, each with one job, pass a pizza order down the line. Each agent keeps one
+    <b>Claude Code</b> session open on your PC for the whole shift, running on your Claude subscription.
+    You are the customer: you chat with the Order Desk, or build the pizza on the order form.
+    A small plain script plays the shift supervisor: it moves tickets along and decides which agent works next.
+    <br><a href="simulation.html">▶ Watch the live system simulation</a> (parts, messages and data moving between them)</p>
+
+  <!-- ================= main workflow diagram ================= -->
+  <div class="card">
+    <svg viewBox="0 0 1100 520" role="img" aria-label="Order flows from customer to Order Desk, Kitchen, Manager, Delivery and the customer's door. The Manager can send a pizza back to the Kitchen. All agents read and write a shared Order Board; an Orchestrator script runs each agent.">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/>
+        </marker>
+        <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0,0 L10,5 L0,10 z" style="fill: var(--reject)"/>
+        </marker>
+        <marker id="dot" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5">
+          <circle cx="5" cy="5" r="4" style="fill: var(--muted)"/>
+        </marker>
+      </defs>
+
+      <!-- main flow arrows -->
+      <path id="f0" class="flow" d="M 112 200 L 166 200"/>
+      <path id="f1" class="flow" d="M 330 200 L 386 200"/>
+      <path id="f2" class="flow" d="M 550 200 L 606 200"/>
+      <path id="f3" class="flow" d="M 770 200 L 826 200"/>
+      <path id="f4" class="flow" d="M 990 200 L 1012 200"/>
+      <text class="lbl" x="139" y="190" text-anchor="middle">order</text>
+      <text class="lbl" x="358" y="190" text-anchor="middle">ticket</text>
+      <text class="lbl" x="578" y="190" text-anchor="middle">pizza</text>
+      <text class="lbl" x="798" y="190" text-anchor="middle">✓ OK</text>
+
+      <!-- reject loop -->
+      <path id="fr" class="flow reject" d="M 690 138 C 690 50, 470 50, 470 132"/>
+      <text class="lbl red" x="580" y="62" text-anchor="middle">❌ rejected + notes → remake</text>
+
+      <!-- nodes -->
+      <g class="node" id="n-customer">
+        <rect x="10" y="150" width="100" height="100" rx="50"/>
+        <text class="emoji" x="60" y="200" text-anchor="middle">🧑</text>
+        <text class="sub" x="60" y="228" text-anchor="middle">Customer</text>
+      </g>
+      <g class="node order" id="n-order">
+        <rect x="170" y="140" width="160" height="120" rx="14"/>
+        <text class="emoji" x="250" y="180" text-anchor="middle">📝</text>
+        <text class="title" x="250" y="210" text-anchor="middle">Order Desk</text>
+        <text class="sub" x="250" y="230" text-anchor="middle">chat → order ticket</text>
+        <text class="sub" x="250" y="246" text-anchor="middle">AI agent #1</text>
+      </g>
+      <g class="node kitchen" id="n-kitchen">
+        <rect x="390" y="140" width="160" height="120" rx="14"/>
+        <text class="emoji" x="470" y="180" text-anchor="middle">👨‍🍳</text>
+        <text class="title" x="470" y="210" text-anchor="middle">Kitchen</text>
+        <text class="sub" x="470" y="230" text-anchor="middle">ticket → pizza + bake log</text>
+        <text class="sub" x="470" y="246" text-anchor="middle">AI agent #2</text>
+      </g>
+      <g class="node manager" id="n-manager">
+        <rect x="610" y="140" width="160" height="120" rx="14"/>
+        <text class="emoji" x="690" y="180" text-anchor="middle">🕵️</text>
+        <text class="title" x="690" y="210" text-anchor="middle">Manager</text>
+        <text class="sub" x="690" y="230" text-anchor="middle">checks pizza vs ticket</text>
+        <text class="sub" x="690" y="246" text-anchor="middle">AI agent #3</text>
+      </g>
+      <g class="node delivery" id="n-delivery">
+        <rect x="830" y="140" width="160" height="120" rx="14"/>
+        <text class="emoji" x="910" y="180" text-anchor="middle">🛵</text>
+        <text class="title" x="910" y="210" text-anchor="middle">Delivery</text>
+        <text class="sub" x="910" y="230" text-anchor="middle">route, ETA, hand-off</text>
+        <text class="sub" x="910" y="246" text-anchor="middle">AI agent #4</text>
+      </g>
+      <g class="node" id="n-door">
+        <rect x="1016" y="150" width="76" height="100" rx="14"/>
+        <text class="emoji" x="1054" y="200" text-anchor="middle">🏠</text>
+        <text class="sub" x="1054" y="228" text-anchor="middle">Door</text>
+      </g>
+
+      <!-- shared board -->
+      <path class="board-link" d="M 250 262 L 250 338"/>
+      <path class="board-link" d="M 470 262 L 470 338"/>
+      <path class="board-link" d="M 690 262 L 690 338"/>
+      <path class="board-link" d="M 910 262 L 910 338"/>
+      <text class="lbl" x="258" y="304">read / write</text>
+      <g class="bar">
+        <rect x="170" y="340" width="820" height="62" rx="12"/>
+        <text class="title" x="190" y="366">📋 Order Board — shared state</text>
+        <text class="sub" x="190" y="387">One JSON ticket per order: items, status, notes from each agent, history. Agents talk through the board, not to each other.</text>
+      </g>
+
+      <!-- orchestrator -->
+      <path class="board-link" d="M 580 404 L 580 438"/>
+      <g class="bar orch">
+        <rect x="170" y="440" width="820" height="62" rx="12"/>
+        <text class="title" x="190" y="466">⚙️ Orchestrator — plain script, not AI</text>
+        <text class="sub" x="190" y="487">Watches ticket status → gives the ticket to a free agent's open session → saves the agent's answer to the board.</text>
+      </g>
+
+      <!-- moving pizza token -->
+      <g id="token"><text x="0" y="0" text-anchor="middle">🍕</text></g>
+    </svg>
+
+    <div class="controls">
+      <button id="prev">◀ Back</button>
+      <button id="next" class="primary">Next step ▶</button>
+      <button id="play">▶ Play all</button>
+      <div class="dots" id="dots"></div>
+    </div>
+    <div class="step-panel">
+      <div>
+        <span class="status-pill" id="s-status"></span>
+        <h3 id="s-title"></h3>
+        <p id="s-text"></p>
+      </div>
+      <pre id="s-json"></pre>
+    </div>
+  </div>
+
+  <!-- ================= roles ================= -->
+  <h2>Who does what</h2>
+  <div class="roles">
+    <div class="card role" style="--c: var(--order)">
+      <h3>📝 Order Desk</h3>
+      <div class="who">Talks to the customer</div>
+      <dl>
+        <dt>Reads</dt><dd>Customer's message in plain words</dd>
+        <dt>Writes</dt><dd>A new ticket: items, size, toppings, address, price</dd>
+        <dt>Rules</dt><dd>Only sells what's on the menu. Asks back if the order is unclear.</dd>
+      </dl>
+    </div>
+    <div class="card role" style="--c: var(--kitchen)">
+      <h3>👨‍🍳 Kitchen</h3>
+      <div class="who">Makes the pizza</div>
+      <dl>
+        <dt>Reads</dt><dd>The ticket (and the Manager's notes on a remake)</dd>
+        <dt>Writes</dt><dd>What was actually put on the pizza, bake time, a short bake log</dd>
+        <dt>Rules</dt><dd>Can make honest mistakes now and then — so the Manager has something to catch.</dd>
+      </dl>
+    </div>
+    <div class="card role" style="--c: var(--manager)">
+      <h3>🕵️ Manager</h3>
+      <div class="who">Quality check before it leaves</div>
+      <dl>
+        <dt>Reads</dt><dd>The ticket and the Kitchen's report, side by side</dd>
+        <dt>Writes</dt><dd><code>APPROVED</code>, or <code>REJECTED</code> with what to fix</dd>
+        <dt>Rules</dt><dd>Never cooks. After 2 failed remakes, refunds the order.</dd>
+      </dl>
+    </div>
+    <div class="card role" style="--c: var(--delivery)">
+      <h3>🛵 Delivery</h3>
+      <div class="who">Gets it to the door</div>
+      <dl>
+        <dt>Reads</dt><dd>Approved ticket and address</dd>
+        <dt>Writes</dt><dd>Route plan, ETA, hand-off note to the customer</dd>
+        <dt>Rules</dt><dd>Only picks up approved pizzas.</dd>
+      </dl>
+    </div>
+  </div>
+
+  <!-- ================= states ================= -->
+  <h2>A ticket's life</h2>
+  <div class="card">
+    <div class="states">
+      <span class="s">NEW</span><span class="arr">→</span>
+      <span class="s">COOKING</span><span class="arr">→</span>
+      <span class="s">WAITING_INSPECTION</span><span class="arr">→</span>
+      <span class="s">INSPECTING</span><span class="arr">→</span>
+      <span class="s">APPROVED</span><span class="arr">→</span>
+      <span class="s">OUT_FOR_DELIVERY</span><span class="arr">→</span>
+      <span class="s">DELIVERED</span>
+    </div>
+    <div class="states" style="margin-top:10px">
+      <span class="muted" style="font-family:system-ui">Side paths:</span>
+      <span class="s bad">REJECTED</span><span class="arr">→ back to the Kitchen queue, ahead of NEW</span>
+      <span class="arr">&nbsp;·&nbsp;</span>
+      <span class="s bad">REFUNDED</span><span class="muted" style="font-family:system-ui">(after 2 rejections)</span>
+    </div>
+    <p class="muted" style="margin:14px 0 0">The status is the only thing the Orchestrator looks at to decide who works next. That keeps each agent simple: it never needs to know who comes after it.
+      The order is written straight away as <code>NEW</code> by the Order Desk (chat) or the order form: there is no queue before it, because the Order Desk talks to you live.
+      <code>COOKING</code>, <code>INSPECTING</code> and <code>OUT_FOR_DELIVERY</code> mean "a worker has claimed it", so no other worker takes it.</p>
+  </div>
+
+  <!-- ================= one agent call ================= -->
+  <h2>What "one agent" actually is</h2>
+  <div class="two">
+    <div class="card">
+      <p style="margin-top:0">Each agent = <b>a role prompt file</b> + <b>one Claude Code session kept open all shift</b>
+        <span class="status-pill" style="vertical-align:middle;margin:0 0 0 4px">DECIDED</span>.
+        Starting Claude Code takes a few seconds, so the Orchestrator starts every worker once, when the shop opens,
+        and then just sends each new ticket into the open session (Claude Agent SDK, Python):</p>
+<pre>kitchen1 = ClaudeSDKClient(ClaudeAgentOptions(
+    system_prompt=open("agents/kitchen.md").read(),
+    model="sonnet"))
+await kitchen1.connect()            # once, at opening time
+
+await kitchen1.query("Make ticket #17: { ... }")   # per ticket
+async for msg in kitchen1.receive_response(): ...</pre>
+      <ul class="qs" style="margin-top:10px">
+        <li><b>Saves the start-up time on every call</b>, and a warm session also reuses its cached role prompt.</li>
+        <li><b>Fresh session after 6 tickets</b>, so old tickets don't pile up in its memory or get mixed up.</li>
+        <li><b>Order Desk:</b> one session per customer chat, so it remembers what you said earlier in the conversation.</li>
+        <li>Fallback with no SDK: <code>claude -p --input-format stream-json --output-format stream-json</code> also keeps one process alive, fed through stdin.</li>
+      </ul>
+      <p class="muted" style="margin-bottom:0">Answers come back as JSON (result + a one-line <code>say</code> for the viewer); the script copies them into the ticket and moves the status on.
+        Because it's your logged-in Claude Code, no API key is needed — calls count against your subscription
+        (make sure <code>ANTHROPIC_API_KEY</code> is <i>not</i> set, or it would bill the API instead).</p>
+    </div>
+    <div class="card">
+      <p style="margin-top:0">Proposed folder layout:</p>
+<pre>pizza-shop/
+  docs/workflow.html      ← this page
+  agents/                 ← one role prompt per agent
+    order-desk.md
+    kitchen.md
+    manager.md
+    delivery.md
+  board/                  ← the Order Board
+    tickets/0017.json
+  orchestrator.py         ← the shift supervisor + agent sessions
+  shop/                   ← your page: chat + order form
+  viewer.html             ← map, shop talk, board, console</pre>
+    </div>
+  </div>
+
+  <!-- ================= decided: how agents talk ================= -->
+  <h2>How agents talk <span class="status-pill" style="vertical-align:middle;margin:0 0 0 6px">DECIDED</span></h2>
+  <div class="two">
+    <div class="card">
+      <p style="margin-top:0"><b>Through the Order Board, like the ticket rail in a real kitchen.</b></p>
+      <ul class="qs">
+        <li><b>Every hand-off is a board update.</b> An agent finishes its part, and the ticket's status changes. The next agent is picked by status, so no agent needs to know who comes after it.</li>
+        <li><b>A Manager rejection is a hand-off too:</b> status <code>REJECTED</code> plus a note, and the ticket goes back to the Kitchen. It's not a chat.</li>
+        <li><b>The ticket history is the record</b> of who did what, and the audience watches it live.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <p style="margin-top:0"><b>Who sees what</b></p>
+      <ul class="qs">
+        <li><b>Orchestrator:</b> the only part that reads and writes the board files.</li>
+        <li><b>Each agent:</b> sees only the one ticket it's working on. The Orchestrator hands it over in the prompt and writes the answer back. This keeps agents focused, means they can't change other tickets, and keeps calls short.</li>
+        <li><b>You and the audience:</b> see the whole board on the viewer page.</li>
+      </ul>
+      <p class="muted" style="margin-bottom:0">Possible later additions: a read-only view of the whole board for the Manager, to spot backlogs; short direct questions between agents (e.g. Kitchen asks Order Desk what "the usual" means), passed on by the Orchestrator and recorded on the ticket.</p>
+    </div>
+  </div>
+
+  <!-- ================= decided: busy shift, job queue ================= -->
+  <h2>A busy shift: the board is a job queue <span class="status-pill" style="vertical-align:middle;margin:0 0 0 6px">DECIDED</span></h2>
+  <div class="two">
+    <div class="card">
+      <ul class="qs">
+        <li><b>Nobody waits for anybody.</b> Each worker takes the oldest ticket waiting for its role, works on it, writes the result back, and takes the next one.</li>
+        <li><b>Workers:</b> Order Desk ×1, Kitchen ×2, Manager ×1, Driver ×2, so you can watch two pizzas cook at once and a queue build up at the Manager.</li>
+        <li><b>Who takes what:</b> Kitchen takes <code>REJECTED</code> first, then <code>NEW</code> · Manager takes <code>WAITING_INSPECTION</code> · Drivers take <code>APPROVED</code>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <ul class="qs">
+        <li><b>Claiming:</b> the Orchestrator sets the "working" status and the worker's name in the same step it hands the ticket over, so two workers never take the same ticket.</li>
+        <li><b>At most 4 Claude requests at once</b>, to stay inside the subscription's rate limits. Others wait their turn in the queue.</li>
+        <li><b>Time-out:</b> if a worker doesn't answer in time, the ticket goes back to waiting and the session is restarted.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ================= decided: the customer ================= -->
+  <h2>You are the customer <span class="status-pill" style="vertical-align:middle;margin:0 0 0 6px">DECIDED</span></h2>
+  <div class="two">
+    <div class="card">
+      <p style="margin-top:0"><b>Chat and order form side by side</b>, like the cake shop's design studio:</p>
+      <ul class="qs">
+        <li><b>Chat with the Order Desk</b> in plain words: "large pepperoni, thin crust, to 12 Elm St".</li>
+        <li><b>Or use the form:</b> size, crust, topping chips, address. A form change is applied at once by plain code, shows up in the chat as a small note, and the Order Desk acknowledges it. The form never waits for the AI.</li>
+        <li>Both change the same draft; the price is worked out by code, never by the AI.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <p style="margin-top:0"><b>After you order, keep chatting:</b></p>
+      <ul class="qs">
+        <li><b>"Where's my pizza?"</b> The Order Desk reads your ticket from the board and answers.</li>
+        <li><b>"Add olives"</b> works while the ticket is still <code>NEW</code>. Once a cook has claimed it, the Order Desk says it's too late.</li>
+        <li><b>Your phone shows progress</b> (Placed → Kitchen → Check → On the way → Delivered), plus notes when a cook, the Manager or a driver acts on your ticket.</li>
+        <li><b>Walk-in customers</b> (simulated, with a Rush button) keep the shop busy, so the queue and the parallel work are visible.</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ================= decided: the viewer ================= -->
+  <h2>What the audience sees <span class="status-pill" style="vertical-align:middle;margin:0 0 0 6px">DECIDED</span></h2>
+  <div class="card">
+    <ul class="qs">
+      <li><b>Map:</b> every part as a box, one lane per role. Messages move along the lines as dots; a busy agent glows with a timer; each agent has a speech bubble ("🍕 #19 out of the oven", "❌ #17 back to kitchen").</li>
+      <li><b>Shop talk:</b> each agent's one-line <code>say</code> from its JSON answer, so the agents seem to talk to each other, even though everything really goes through the board.</li>
+      <li><b>Order Board:</b> a kanban, with each role's column split into WORKING (and by whom) and WAITING.</li>
+      <li><b>Console:</b> the technical view: every message with its data, the way the cake shop's x-ray shows it.</li>
+    </ul>
+    <p class="muted" style="margin-bottom:0">Try it in the <a href="simulation.html">live simulation</a>.</p>
+  </div>
+
+  <!-- ================= open questions ================= -->
+  <h2>To decide next</h2>
+  <div class="card">
+    <ul class="qs">
+      <li><b>Models <span class="status-pill" style="vertical-align:middle;margin:0 0 0 4px">DECIDED</span>:</b> Haiku for the fast, chatty Order Desk and the Drivers; Sonnet for Kitchen and Manager (like the cake shop's host and designer).</li>
+      <li><b>What the Kitchen makes <span class="status-pill" style="vertical-align:middle;margin:0 0 0 4px">DECIDED</span>:</b> a JSON pizza first. The Manager compares it with the ticket. A picture of the pizza (SVG) can come later.</li>
+      <li><b>Speed (to measure):</b> warm sessions skip the start-up, but each answer still takes the model's thinking time. Time a cold start and a warm call on this PC before the demo.</li>
+    </ul>
+  </div>
+</main>
+
+<script>
+  const P = { customer: [60, 135], order: [250, 128], kitchen: [470, 128], manager: [690, 128], delivery: [910, 128], door: [1054, 138] };
+  const steps = [
+    { at: 'customer', node: 'n-customer', flow: null, status: 'customer message',
+      title: '1. Customer places an order',
+      text: 'A customer writes in plain words. Nothing is structured yet.',
+      json: '"Hi! Large pepperoni please, extra cheese,\n thin crust. 12 Elm Street. Thanks!"' },
+    { at: 'order', node: 'n-order', flow: 'f0', status: 'NEW',
+      title: '2. Order Desk agent writes the ticket',
+      text: 'Turns the message into a clean ticket on the Order Board, checks the menu, and prices it.',
+      json: '{\n  "id": 17,\n  "status": "NEW",\n  "pizza": { "size": "large", "crust": "thin",\n             "toppings": ["pepperoni", "extra cheese"] },\n  "address": "12 Elm Street",\n  "price": 18.50\n}' },
+    { at: 'kitchen', node: 'n-kitchen', flow: 'f1', status: 'WAITING_INSPECTION',
+      title: '3. Kitchen agent makes the pizza',
+      text: 'Reads the ticket and reports what it actually made. This time it forgot the extra cheese.',
+      json: '"kitchen": {\n  "made": { "size": "large", "crust": "thin",\n            "toppings": ["pepperoni"] },\n  "bake_minutes": 11,\n  "log": "Stretched dough, sauce, pepperoni, baked."\n}' },
+    { at: 'manager', node: 'n-manager', flow: 'fr', status: 'REJECTED',
+      title: '4. Manager rejects it',
+      text: 'Compares the ticket with the Kitchen report, spots the missing topping, and sends it back with a note.',
+      json: '"inspection": [{\n  "result": "REJECTED",\n  "note": "Ticket asks for extra cheese. Not on pizza."\n}]' },
+    { at: 'kitchen', node: 'n-kitchen', flow: 'fr', status: 'WAITING_INSPECTION',
+      title: '5. Kitchen remakes it',
+      text: 'The Kitchen agent reads the Manager\'s note and tries again (attempt 2).',
+      json: '"kitchen": {\n  "attempt": 2,\n  "made": { "size": "large", "crust": "thin",\n            "toppings": ["pepperoni", "extra cheese"] },\n  "log": "Remade per manager note: added extra cheese."\n}' },
+    { at: 'manager', node: 'n-manager', flow: 'f2', status: 'APPROVED',
+      title: '6. Manager approves',
+      text: 'Everything on the ticket is on the pizza. It is cleared to leave the shop.',
+      json: '"inspection": [\n  { "result": "REJECTED", "note": "..." },\n  { "result": "APPROVED", "note": "Matches ticket." }\n]' },
+    { at: 'delivery', node: 'n-delivery', flow: 'f3', status: 'OUT_FOR_DELIVERY',
+      title: '7. Delivery agent heads out',
+      text: 'Plans the trip and gives the customer an ETA.',
+      json: '"delivery": {\n  "eta_minutes": 14,\n  "route": "Main St → Oak Ave → Elm St",\n  "message": "On my way! About 14 minutes."\n}' },
+    { at: 'door', node: 'n-door', flow: 'f4', status: 'DELIVERED',
+      title: '8. Delivered',
+      text: 'The ticket is closed. Its history now shows every agent\'s part, including the rejected first attempt.',
+      json: '{\n  "id": 17,\n  "status": "DELIVERED",\n  "history": ["NEW", "WAITING_INSPECTION", "REJECTED",\n              "WAITING_INSPECTION", "APPROVED",\n              "OUT_FOR_DELIVERY", "DELIVERED"]\n}' },
+  ];
+
+  let i = 0, timer = null;
+  const $ = id => document.getElementById(id);
+  const dots = $('dots');
+  steps.forEach((_, k) => { const d = document.createElement('span'); d.title = 'Step ' + (k + 1); d.onclick = () => { stop(); show(k); }; dots.appendChild(d); });
+
+  function show(k) {
+    i = Math.max(0, Math.min(steps.length - 1, k));
+    const s = steps[i];
+    const [x, y] = P[s.at];
+    $('token').style.transform = `translate(${x}px, ${y}px)`;
+    document.querySelectorAll('.node, .flow').forEach(el => el.classList.remove('active'));
+    $(s.node).classList.add('active');
+    if (s.flow) $(s.flow).classList.add('active');
+    $('s-status').textContent = s.status;
+    $('s-title').textContent = s.title;
+    $('s-text').textContent = s.text;
+    $('s-json').textContent = s.json;
+    [...dots.children].forEach((d, n) => d.classList.toggle('on', n === i));
+    $('prev').disabled = i === 0;
+    $('next').disabled = i === steps.length - 1;
+  }
+  function stop() { clearInterval(timer); timer = null; $('play').textContent = '▶ Play all'; }
+  $('next').onclick = () => { stop(); show(i + 1); };
+  $('prev').onclick = () => { stop(); show(i - 1); };
+  $('play').onclick = () => {
+    if (timer) return stop();
+    if (i === steps.length - 1) show(0);
+    $('play').textContent = '⏸ Pause';
+    timer = setInterval(() => { if (i >= steps.length - 1) return stop(); show(i + 1); }, 2200);
+  };
+  show(0);
+</script>
+</body>
+</html>
