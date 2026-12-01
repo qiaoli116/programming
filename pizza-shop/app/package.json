@@ -1,0 +1,31 @@
+{
+  "name": "pizza-shop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Six Claude Code agents run a pizza shop: an Order Desk, two kitchens, a manager and two drivers, coordinated by a plain Orchestrator through a shared Order Board.",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "fake": "cross-env AGENTS=fake tsx src/index.ts",
+    "online": "tsx --env-file=.env.relay src/index.ts",
+    "live-check": "tsx scripts/live-check.ts",
+    "test": "vitest run",
+    "test:e2e": "playw run e2e/smoke.py",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.333",
+    "express": "^4.21.1"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.9.0",
+    "@types/supertest": "^6.0.2",
+    "cross-env": "^7.0.3",
+    "supertest": "^7.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.4"
+  }
+}

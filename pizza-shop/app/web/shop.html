@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pizza Shop · six Claude Code agents</title>
+<style>
+  :root {
+    --bg:#f5f6f8; --card:#fff; --text:#1d2330; --muted:#5d6677; --line:#d5dae2;
+    --human:#be185d; --web:#0f766e; --script:#475569; --data:#2b5fb8; --ai:#b8860b;
+    --order:#2563eb; --kitchen:#c2410c; --manager:#7c3aed; --delivery:#067647;
+    --ok:#15803d; --bad:#b42318; --glow:#f59e0b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#12151c; --card:#1a1f2a; --text:#e6e9ef; --muted:#9aa3b5; --line:#2f3747;
+      --human:#f472b6; --web:#4fd1c5; --script:#94a3b8; --data:#7aa7f0; --ai:#e0b341;
+      --order:#8ab4ff; --kitchen:#fb9a5b; --manager:#b794f6; --delivery:#4ade80;
+      --ok:#4ade80; --bad:#f08a80; --glow:#fbbf24;
+    }
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+         display:grid; grid-template-columns:350px minmax(0,1fr); grid-template-rows:auto minmax(0,1.35fr) minmax(0,1fr); gap:10px;
+         padding:10px 14px 14px; overflow:hidden; }
+  header { grid-column:1 / -1; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header b { font-size:1.05rem; }
+  header a { color:var(--muted); font-size:.85rem; }
+  .stage { color:var(--muted); font-size:.9rem; }
+  .ctl { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  .ctl .gap { width:8px; }
+  button { font:inherit; font-size:.85rem; padding:3px 11px; border-radius:7px; border:1px solid var(--line);
+           background:var(--card); color:var(--text); cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--glow); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.on { border-color:var(--glow); background:color-mix(in srgb, var(--glow) 18%, var(--card)); }
+  .pane { background:var(--card); border:1px solid var(--line); border-radius:10px; min-height:0; display:flex; flex-direction:column; }
+  .pane h2 { margin:0; padding:7px 14px; font-size:.75rem; letter-spacing:.08em; color:var(--muted); border-bottom:1px solid var(--line);
+             display:flex; align-items:center; gap:10px; }
+  .pane h2 .hint { letter-spacing:0; font-weight:400; }
+  .main { display:contents; }
+  .mid { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(0,1fr); gap:10px; min-height:0; }
+
+  /* ---- the customer's phone ---- */
+  .cust { grid-row:2 / 4; border-color:var(--human); }
+  .cust h2 { color:var(--human); }
+  .builder, .track { padding:10px 12px; border-bottom:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+  .builder[hidden], .track[hidden], .row[hidden] { display:none; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .lab { font-size:.7rem; font-weight:700; color:var(--muted); letter-spacing:.06em; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; padding:2px 10px; }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button.on, .chip.on { background:var(--order); color:#fff; border-color:var(--order); }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; }
+  .chip { font-size:.78rem; padding:1px 9px; border-radius:999px; }
+  input { font:inherit; font-size:.88rem; padding:5px 9px; border:1px solid var(--line); border-radius:7px; background:var(--bg); color:var(--text); width:100%; min-width:0; }
+  .total { font-weight:700; }
+  .total small { font-weight:400; color:var(--muted); }
+  .total small.need { color:#d97706; }
+  button.primary { margin-left:auto; background:var(--order); border-color:var(--order); color:#fff; font-weight:600; }
+  .track .what { font-size:.9rem; }
+  .track .now { font-size:.85rem; color:var(--muted); }
+  .steps { display:flex; gap:4px; }
+  .steps span { flex:1; text-align:center; font-size:.68rem; padding:3px 0; border-radius:5px; background:var(--bg); color:var(--muted); }
+  .steps span.done { background:color-mix(in srgb, var(--ok) 18%, transparent); color:var(--ok); font-weight:600; }
+  .steps span.cur { background:var(--glow); color:#1d2330; font-weight:700; }
+  .chat { flex:1; min-height:0; overflow-y:auto; padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
+  .cm { max-width:86%; padding:6px 10px; border-radius:12px; font-size:.86rem; line-height:1.4; flex:none; }
+  .cm.me { align-self:flex-end; background:var(--order); color:#fff; border-bottom-right-radius:4px; }
+  .cm.desk, .cm.agent { align-self:flex-start; background:var(--bg); border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .cm .from { display:block; font-size:.7rem; font-weight:700; color:var(--k); }
+  .cm.note { align-self:center; text-align:center; color:var(--muted); font-size:.75rem; padding:0 6px; max-width:100%; }
+  .typing { padding:0 12px 4px; font-size:.78rem; color:var(--muted); font-style:italic; min-height:1.4em; }
+  .composer { display:flex; gap:6px; padding:8px 10px; border-top:1px solid var(--line); }
+  .sim-note { font-size:.7rem; color:var(--muted); padding:0 12px 6px; }
+
+  /* ---- map ---- */
+  .mapbox { flex:1; min-height:0; padding:4px; }
+  svg { display:block; width:100%; height:100%; }
+  svg text { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .edge { stroke:var(--line); stroke-width:2; fill:none; transition:stroke .3s; }
+  .edge.on { stroke:var(--glow); stroke-width:2.5; }
+  .frame { fill:none; stroke:var(--line); stroke-width:1.5; stroke-dasharray:4 4; }
+  .lane { fill:color-mix(in srgb, var(--k) 6%, transparent); stroke:color-mix(in srgb, var(--k) 45%, transparent); stroke-width:1.2; }
+  .fl { fill:var(--muted); font-size:11px; font-weight:700; letter-spacing:.07em; }
+  .ll { font-size:11px; font-weight:700; letter-spacing:.07em; fill:var(--k); }
+  .q { font-size:11.5px; fill:var(--muted); }
+  .q.busyq { fill:var(--bad); font-weight:700; }
+  .shelfline { fill:var(--k); opacity:.5; }
+  .item { font-size:14px; text-anchor:middle; dominant-baseline:middle; transform-box:fill-box; transform-origin:center; cursor:default; }
+  .item.pop { animation:pop .5s ease-out; }
+  .item.you { filter:drop-shadow(0 0 2px var(--human)) drop-shadow(0 0 1px var(--human)); }
+  @keyframes pop { from { transform:scale(2.2); opacity:0; } }
+  .node .shape { fill:var(--card); stroke:var(--k); stroke-width:2; transition:filter .3s, stroke-width .3s; }
+  .node text { fill:var(--text); font-size:13.5px; font-weight:600; text-anchor:middle; dominant-baseline:middle; }
+  .node .st { fill:var(--muted); font-size:11px; font-weight:400; }
+  .node.busy .shape { stroke-width:3.5; filter:drop-shadow(0 0 6px var(--glow)); animation:pulse 1s ease-in-out infinite; }
+  .node.busy .st { fill:var(--glow); font-weight:600; }
+  .node.cold .shape { stroke-dasharray:3 3; opacity:.6; }
+  .node.worker { cursor:pointer; }
+  .node.worker:hover .shape { stroke-width:3; }
+  .node.onbreak { opacity:.4; }
+  .node.onbreak .shape { stroke-dasharray:2 4; }
+  .node.ok .shape { stroke:var(--ok) !important; stroke-width:4; }
+  .node.bad .shape { stroke:var(--bad) !important; stroke-width:4; }
+  @keyframes pulse { 50% { filter:drop-shadow(0 0 1px var(--glow)); } }
+  .c-human { --k:var(--human); } .c-web { --k:var(--web); } .c-script { --k:var(--script); } .c-data { --k:var(--data); }
+  .c-ai { --k:var(--ai); } .c-order { --k:var(--order); } .c-kitchen { --k:var(--kitchen); }
+  .c-manager { --k:var(--manager); } .c-delivery { --k:var(--delivery); }
+  .c-ai .shape { stroke-dasharray:6 4; }
+  .dot { fill:var(--glow); stroke:var(--card); stroke-width:1.5; }
+  .bubble { opacity:0; transition:opacity .3s; pointer-events:none; }
+  .bubble.show { opacity:1; }
+  .bubble rect, .bubble path { fill:var(--card); stroke:var(--k); stroke-width:1.6; }
+  .bubble text { font-size:12px; font-weight:600; fill:var(--text); text-anchor:middle; dominant-baseline:middle; }
+
+  /* ---- talk + console ---- */
+  .tab { font:700 .75rem system-ui; letter-spacing:.08em; padding:2px 10px; color:var(--muted); background:none; border-color:transparent; }
+  .tab.on { color:var(--text); border-color:var(--line); background:var(--bg); }
+  .feed { flex:1; min-height:0; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; padding:6px 0; }
+  .feed[hidden] { display:none; }
+  .msg { display:flex; gap:9px; padding:4px 12px; flex:none; font-size:.86rem; line-height:1.4; }
+  .msg .av { font-size:1.1rem; line-height:1.2; }
+  .msg .who { font-weight:700; }
+  .msg .tag { font:600 .72rem ui-monospace,Consolas,monospace; color:var(--muted); margin-left:4px; }
+  .msg .tm { font:.7rem ui-monospace,Consolas,monospace; color:var(--muted); margin-left:6px; }
+  .msg.cust .txt { color:var(--muted); font-style:italic; }
+  .msg.new, .ln.new { animation:flash 1.2s; }
+  @keyframes flash { from { background:color-mix(in srgb, var(--glow) 25%, transparent); } }
+  .feed.mono { font:12px/1.6 ui-monospace,Consolas,monospace; }
+  .ln { padding:0 12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; }
+  .ln .t { color:var(--muted); }
+  .ln .p { display:inline-block; width:76px; font-weight:700; }
+  .ln .ms { color:var(--muted); float:right; }
+  .data { padding:0 12px 0 calc(12px + 21ch); color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; }
+  .p-human { color:var(--human); } .p-web { color:var(--web); } .p-script { color:var(--script); } .p-data { color:var(--data); }
+  .p-ai { color:var(--ai); } .p-order { color:var(--order); } .p-kitchen { color:var(--kitchen); }
+  .p-manager { color:var(--manager); } .p-delivery { color:var(--delivery); }
+  .okc { color:var(--ok); font-weight:700; } .badc { color:var(--bad); font-weight:700; }
+
+  /* ---- workers: one Claude Code program each ---- */
+  .wk { flex:1; min-height:0; overflow:auto; padding:4px 10px; }
+  .wk[hidden] { display:none; }
+  .wk table { width:100%; border-collapse:collapse; font-size:.82rem; }
+  .wk th { text-align:left; font-size:.66rem; letter-spacing:.06em; color:var(--muted); padding:4px 5px; border-bottom:1px solid var(--line); }
+  .wk td { padding:5px; border-bottom:1px solid var(--line); white-space:nowrap; vertical-align:top; }
+  .wk td.nm { font-weight:700; color:var(--k); }
+  .wk tr.on td { background:color-mix(in srgb, var(--glow) 10%, transparent); }
+  .sid { display:block; font:400 .7rem ui-monospace,Consolas,monospace; color:var(--muted); }
+  .sid.in { display:inline; }
+  .pill { font-size:.7rem; font-weight:700; padding:1px 8px; border-radius:999px; border:1px dashed var(--muted); color:var(--muted); }
+  .pill.ready { border:0; background:color-mix(in srgb, var(--ok) 18%, transparent); color:var(--ok); }
+  .pill.busy { border:0; background:var(--glow); color:#1d2330; }
+  .wk .foot { font-size:.76rem; color:var(--muted); padding:8px 5px; line-height:1.45; }
+  .wk .foot b { color:var(--text); }
+
+  /* ---- order board as a job queue ---- */
+  .kanban { flex:1; min-height:0; display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; padding:8px 10px 10px; }
+  .col { background:var(--bg); border-radius:8px; border-top:4px solid var(--k); padding:6px 8px; min-height:0; overflow:hidden;
+         display:flex; flex-direction:column; gap:4px; }
+  .col h3 { margin:0 0 2px; font-size:.82rem; display:flex; justify-content:space-between; color:var(--k); }
+  .col h3 span { color:var(--muted); font-weight:500; }
+  .sub { font-size:.66rem; letter-spacing:.08em; color:var(--muted); font-weight:700; margin-top:3px; flex:none; }
+  .tk { background:var(--card); border:1px solid var(--line); border-radius:7px; padding:3px 8px; font-size:.8rem;
+        display:flex; gap:6px; align-items:center; flex:none; min-width:0; }
+  .tk b { flex:none; }
+  .tk .nm { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .tk .w { margin-left:auto; font-size:.7rem; font-weight:700; color:var(--k); white-space:nowrap; flex:none; }
+  .tk.working { border-color:var(--k); box-shadow:inset 3px 0 0 var(--k); }
+  .tk.rej { border-color:var(--bad); }
+  .tk.rej .w { color:var(--bad); }
+  .tk.you { outline:2px solid var(--human); outline-offset:-1px; }
+  .tk.new { animation:flash 1.2s; }
+  .more, .none { font-size:.75rem; color:var(--muted); flex:none; }
+  @media (max-width: 1150px) {
+    body { overflow:auto; height:auto; grid-template-columns:1fr; grid-template-rows:auto; }
+    .cust { grid-row:auto; height:640px; } .mid { grid-template-columns:1fr; height:auto; } .mapbox { height:420px; }
+    .feed { min-height:280px; } .kanban { grid-template-columns:repeat(2, minmax(0,1fr)); }
+  }
+  /* ---- live additions ---- */
+  .mode { font-size:.72rem; font-weight:700; padding:1px 8px; border-radius:999px; background:color-mix(in srgb, var(--ai) 20%, transparent); color:var(--ai); }
+  .mode.fake { background:color-mix(in srgb, var(--script) 20%, transparent); color:var(--script); }
+  .ln .warnc { color:var(--glow); font-weight:700; }
+  .ln.warn { background:color-mix(in srgb, var(--glow) 8%, transparent); }
+  .ln.bad { background:color-mix(in srgb, var(--bad) 8%, transparent); }
+  .off { color:var(--bad); font-size:.8rem; }
+  body.solo { grid-template-columns:minmax(0,520px); justify-content:center; grid-template-rows:auto minmax(0,1fr); }
+  body.solo .mid, body.solo .boardpane, body.solo .ctl, body.solo .full-only, body.solo .stage { display:none; }
+  body.solo .cust { grid-row:auto; }
+</style>
+</head>
+<body>
+<!-- The live shop. Every move on this page is an event from the Orchestrator (GET /api/events). The Order Desk,
+     the kitchens, the Manager and the drivers are Claude Code sessions (or fake agents with `npm run fake`). -->
+<header>
+  <b>🍕 Pizza Shop</b><span class="mode" id="mode">connecting…</span><span class="stage" id="stage">Connecting to the shop…</span>
+  <span class="off" id="off" hidden>⚠ lost the connection to the shop, retrying…</span>
+  <a class="full-only" href="/docs/workflow.html">workflow overview</a>
+  <a class="full-only" href="?solo" target="_blank">customer panel alone ↗</a>
+  <div class="ctl">
+    <button id="add">+ Walk-in</button>
+    <button id="rush">🔥 Rush (4 walk-ins)</button>
+    <button id="auto">Walk-ins: off</button>
+    <span class="gap"></span>
+    <button id="pause" title="Stop handing out new tickets. Work in progress finishes.">⏸ Pause</button>
+  </div>
+</header>
+
+<!-- ============ the customer: you ============ -->
+<aside class="pane cust">
+  <h2>📱 YOU · THE CUSTOMER <span class="hint">build it here, or just chat</span></h2>
+  <div class="builder" id="builder">
+    <div class="row">
+      <span class="lab">SIZE</span>
+      <div class="seg" data-f="size"><button data-v="small">S</button><button data-v="medium">M</button><button data-v="large">L</button></div>
+      <span class="lab">CRUST</span>
+      <div class="seg" data-f="crust"><button data-v="classic">Classic</button><button data-v="thin">Thin</button></div>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="row"><input id="name" placeholder="Your name" autocomplete="off" maxlength="40" style="flex:0 0 38%"><input id="addr" placeholder="Delivery address, e.g. 12 Elm St"></div>
+    <div class="row"><span class="total" id="total"></span><button id="place" class="primary" disabled>Place order</button></div>
+  </div>
+  <div class="track" id="track" hidden>
+    <div class="what" id="t-what"></div>
+    <div class="steps" id="t-steps"></div>
+    <div class="now" id="t-now"></div>
+    <div class="row" id="t-again" hidden><button id="again" class="primary">Order another</button></div>
+  </div>
+  <div class="chat" id="chat"></div>
+  <div class="typing" id="typing"></div>
+  <form class="composer" id="composer"><input id="msg" placeholder="Message the Order Desk…" autocomplete="off"><button>Send</button></form>
+  <div class="sim-note" id="note"></div>
+</aside>
+
+<div class="mid">
+  <div class="pane">
+    <h2>MAP <span class="hint">Agents never talk directly: they take tickets from the board and write results back. <b>Click a cook, the Manager or a driver</b> to send them on a break and watch the pile in front of them grow.</span></h2>
+    <div class="mapbox"><svg id="map" viewBox="0 0 1000 470" preserveAspectRatio="xMidYMid meet"></svg></div>
+  </div>
+  <div class="pane">
+    <h2><button class="tab on" data-tab="talk">💬 SHOP TALK</button><button class="tab" data-tab="workers">🧩 WORKERS</button><button class="tab" data-tab="console">🔧 CONSOLE</button></h2>
+    <div class="feed" id="talk"></div>
+    <div class="wk" id="workers" hidden></div>
+    <div class="feed mono" id="console" hidden></div>
+  </div>
+</div>
+
+<div class="pane boardpane">
+  <h2>ORDER BOARD <span class="hint">a job queue: each worker takes the oldest ticket waiting for its role (remakes first)</span></h2>
+  <div class="kanban" id="kanban"></div>
+</div>
+
+<script>
+const SOLO = new URLSearchParams(location.search).has('solo');
+if (SOLO) document.body.classList.add('solo');
+
+// ===================================================================================================================
+// Layout
+// ===================================================================================================================
+const NODES = {
+  customer:    { emo: '🧑',   label: 'You + walk-ins', c: 'human',  x: 72,  y: 235, w: 124, cap: '' },
+  shop:        { emo: '🖥️',   label: 'Shop page',    c: 'web',      x: 205, y: 235, cap: 'chat + order form' },
+  orch:        { emo: '⚙️',   label: 'Orchestrator', c: 'script',   x: 375, y: 235, w: 132, cap: 'dispatcher loop' },
+  board:       { emo: '📋',   label: 'Order Board',  c: 'data',     x: 375, y: 395, w: 132, cap: 'data/board.json', db: true },
+  desk:        { emo: '📝',   label: 'Order Desk',   c: 'order',    x: 690, y: 75 },
+  'kitchen-1': { emo: '👨‍🍳', label: 'Kitchen 1',    c: 'kitchen',  x: 625, y: 180, role: 'kitchen' },
+  'kitchen-2': { emo: '👨‍🍳', label: 'Kitchen 2',    c: 'kitchen',  x: 750, y: 180, role: 'kitchen' },
+  manager:     { emo: '🕵️',   label: 'Manager',      c: 'manager',  x: 690, y: 285, role: 'manager' },
+  'driver-1':  { emo: '🛵',   label: 'Driver 1',     c: 'delivery', x: 625, y: 390, role: 'delivery' },
+  'driver-2':  { emo: '🛵',   label: 'Driver 2',     c: 'delivery', x: 750, y: 390, role: 'delivery' },
+  llm:         { emo: '✨',   label: 'Claude',       c: 'ai',       x: 915, y: 235, cap: 'the model' },
+};
+const AGENTS = ['desk', 'kitchen-1', 'kitchen-2', 'manager', 'driver-1', 'driver-2'];
+for (const id of AGENTS) NODES[id].cap = 'no session yet';
+const H = 38, DW = 112;
+
+// statuses each queue role picks up, in priority order (the same table as the Orchestrator's)
+const ROLES = {
+  kitchen:  { label: 'KITCHEN',  c: 'kitchen',  y: 180, take: ['REJECTED', 'NEW'] },
+  manager:  { label: 'MANAGER',  c: 'manager',  y: 285, take: ['WAITING_INSPECTION'] },
+  delivery: { label: 'DELIVERY', c: 'delivery', y: 390, take: ['APPROVED'] },
+};
+for (const r in ROLES) ROLES[r].workers = Object.keys(NODES).filter((id) => NODES[id].role === r);
+
+const svg = document.getElementById('map');
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs, parent = svg) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+const key = (a, b) => [a, b].sort().join('|');
+
+for (const f of [
+  { label: 'BROWSER', x: 142, y: 178, w: 126, h: 114 },
+  { label: 'YOUR PC', x: 290, y: 10, w: 540, h: 452 },
+  { label: 'ANTHROPIC', x: 850, y: 178, w: 132, h: 114 },
+]) {
+  el('rect', { class: 'frame', x: f.x, y: f.y, width: f.w, height: f.h, rx: 12 });
+  el('text', { class: 'fl', x: f.x + 10, y: f.y + 16 }).textContent = f.label;
+}
+// where waiting work piles up in each lane: slips on the order rail, pizzas on the pass, boxes on the shelf
+const SHELF = { kitchen: { emo: '🧾', name: 'rail' }, manager: { emo: '🍕', name: 'pass' }, delivery: { emo: '📦', name: 'shelf' } };
+const SHELF_MAX = 10;
+const queueEl = {}, shelfEl = {};
+for (const lane of [{ id: 'desk', label: 'ORDER DESK', c: 'order', y: 75 }, ...Object.entries(ROLES).map(([id, R]) => ({ id, ...R }))]) {
+  const g = el('g', { class: `c-${lane.c}` });
+  el('rect', { class: 'lane', x: 468, y: lane.y - 44, width: 350, height: 94, rx: 10 }, g);
+  el('text', { class: 'll', x: 480, y: lane.y - 4 }, g).textContent = lane.label;
+  queueEl[lane.id] = el('text', { class: 'q', x: 480, y: lane.y + 14 }, g);
+  queueEl[lane.id].textContent = lane.id === 'desk' ? 'chats with you' : `0 on the ${SHELF[lane.id].name}`;
+  if (lane.id !== 'desk') {
+    el('rect', { class: 'shelfline', x: 476, y: lane.y + 47, width: 88, height: 2.5, rx: 1 }, g);
+    shelfEl[lane.id] = { g: el('g', {}, g), items: new Map(), y: lane.y };
+  }
+}
+const EDGES = [['customer', 'shop'], ['shop', 'orch'], ['orch', 'board']];
+for (const w of AGENTS) EDGES.push(['orch', w], [w, 'llm']);
+const edgeEl = {}, edgeUse = {};
+for (const [a, b] of EDGES) edgeEl[key(a, b)] = el('line', { class: 'edge', x1: NODES[a].x, y1: NODES[a].y, x2: NODES[b].x, y2: NODES[b].y });
+
+const nodeEl = {}, statusEl = {};
+for (const id in NODES) {
+  const n = NODES[id], w = n.w || DW;
+  const g = el('g', { class: `node c-${n.c}${AGENTS.includes(id) ? ' cold' : ''}` });
+  if (n.db) {
+    const x = n.x - w / 2, y = n.y - H / 2, ry = 7;
+    el('path', { class: 'shape', d: `M${x},${y + ry} v${H - ry * 2} a${w / 2},${ry} 0 0 0 ${w},0 v${-(H - ry * 2)} a${w / 2},${ry} 0 0 0 ${-w},0 a${w / 2},${ry} 0 0 0 ${w},0` }, g);
+  } else el('rect', { class: 'shape', x: n.x - w / 2, y: n.y - H / 2, width: w, height: H, rx: id === 'customer' ? 19 : 9 }, g);
+  el('text', { x: n.x, y: n.y + (n.db ? 3 : 0) }, g).textContent = `${n.emo} ${n.label}`;
+  statusEl[id] = el('text', { class: 'st', x: n.x, y: n.y + H / 2 + 12 }, g);
+  statusEl[id].textContent = n.cap;
+  nodeEl[id] = g;
+}
+const dotLayer = el('g', {});
+const bubbleEl = {};
+for (const id of ['customer', ...AGENTS]) {
+  const n = NODES[id], g = el('g', { class: `bubble c-${n.c}` });
+  const r = el('rect', { x: n.x - 50, y: n.y - H / 2 - 32, width: 100, height: 24, rx: 12 }, g);
+  el('path', { d: `M${n.x - 6},${n.y - H / 2 - 8.8} l6,7 l6,-7 z` }, g);
+  const t = el('text', { x: n.x, y: n.y - H / 2 - 20 }, g);
+  bubbleEl[id] = { g, r, t, n: 0 };
+}
+
+// ===================================================================================================================
+// Real time: busy timers on the map count up from when the work started
+// ===================================================================================================================
+const frameFns = new Set(), active = {};
+function frame() {
+  const now = performance.now();
+  for (const f of [...frameFns]) f(now);
+  for (const id in active) {
+    const m = active[id];
+    if (!m.size) continue;
+    statusEl[id].textContent = id === 'llm'
+      ? `${m.size} request${m.size > 1 ? 's' : ''} running`
+      : [...m].map(([l, t]) => `${l} ${((now - t) / 1000).toFixed(1)}s`).join(' · ');
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ===================================================================================================================
+// Effects, played from the Orchestrator's events
+// ===================================================================================================================
+function send(from, to, ms = 320, fast = false) {
+  const a = NODES[from], b = NODES[to], k = key(from, to), line = edgeEl[k];
+  if (!a || !b || !line || document.hidden || fast || SOLO) return Promise.resolve();
+  edgeUse[k] = (edgeUse[k] || 0) + 1; line.classList.add('on');
+  const dot = el('circle', { class: 'dot', r: 6, cx: a.x, cy: a.y }, dotLayer);
+  const t0 = performance.now();
+  return new Promise((done) => {
+    const f = (now) => {
+      const p = Math.min(1, (now - t0) / ms), e = p < .5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
+      dot.setAttribute('cx', a.x + (b.x - a.x) * e);
+      dot.setAttribute('cy', a.y + (b.y - a.y) * e);
+      if (p < 1) return;
+      frameFns.delete(f); dot.remove();
+      sleep(250).then(() => { if (--edgeUse[k] === 0) line.classList.remove('on'); });
+      done();
+    };
+    frameFns.add(f);
+  });
+}
+function caption(id, text) { NODES[id].cap = text; if (!active[id]?.size) statusEl[id].textContent = text; }
+function busy(id, label) { if (!nodeEl[id]) return; (active[id] ||= new Map()).set(label, performance.now()); nodeEl[id].classList.add('busy'); }
+function idle(id, label) {
+  const m = active[id]; if (!m) return;
+  m.delete(label);
+  if (!m.size) { nodeEl[id].classList.remove('busy'); statusEl[id].textContent = NODES[id].cap; }
+}
+function flash(id, cls) { nodeEl[id].classList.add(cls); sleep(1000).then(() => nodeEl[id].classList.remove(cls)); }
+function bubble(id, text, ms = 3000) {
+  const b = bubbleEl[id], n = NODES[id]; if (!b) return;
+  const my = ++b.n;
+  b.t.textContent = text;
+  const w = Math.max(60, (b.t.getComputedTextLength() || text.length * 7) + 22);
+  b.r.setAttribute('x', n.x - w / 2); b.r.setAttribute('width', w);
+  b.g.classList.add('show');
+  sleep(ms).then(() => { if (b.n === my) b.g.classList.remove('show'); });
+}
+const say = (s) => (document.getElementById('stage').textContent = s);
+const hms = (at) => new Date(at).toTimeString().slice(0, 8);
+const hmsd = (at) => `${hms(at)}.${Math.floor((at % 1000) / 100)}`;
+
+// ===================================================================================================================
+// Shop talk (what agents say, in plain words) and the console (what moved, with data)
+// ===================================================================================================================
+const talkBox = document.getElementById('talk'), conBox = document.getElementById('console');
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function trim(box) { while (box.children.length > 160) box.firstElementChild.remove(); }
+function talk(e, fresh = true) {
+  const n = NODES[e.who] || NODES.orch, d = document.createElement('div');
+  d.className = 'msg' + (fresh ? ' new' : '') + (e.who === 'customer' ? ' cust' : '');
+  d.innerHTML = `<span class="av">${n.emo}</span><div><span class="who p-${n.c}">${esc(e.name || n.label)}</span>${e.id ? `<span class="tag">#${e.id}</span>` : ''}` +
+    `<span class="tm">${hms(e.at)}</span><div class="txt">${esc(e.text)}</div></div>`;
+  talkBox.appendChild(d); trim(talkBox);
+}
+const BADGE = { ok: 'okc', bad: 'badc', warn: 'warnc' };
+function log(e, fresh = true) {
+  const ln = document.createElement('div'), n = NODES[e.part] || NODES.orch;
+  ln.className = 'ln' + (fresh ? ' new' : '') + (e.badge === 'warn' || e.badge === 'bad' ? ` ${e.badge}` : '');
+  let text = esc(e.text).replace(/\*(.+?)\*/g, '<b>$1</b>');
+  if (e.badge) text = text.replace(/(✓ APPROVED|✗ REJECTED)/, `<span class="${BADGE[e.badge]}">$1</span>`);
+  if (e.badge === 'warn' || e.badge === 'bad') text = `<span class="${BADGE[e.badge]}">${e.badge === 'warn' ? '⚠' : '✗'}</span> ${text}`;
+  ln.innerHTML = `<span class="t">${hmsd(e.at)}</span> <span class="p p-${n.c}">${esc(e.part)}</span>${text}${e.ms ? `<span class="ms">${(e.ms / 1000).toFixed(1)} s</span>` : ''}`;
+  conBox.appendChild(ln);
+  if (e.data !== undefined && e.data !== null) { const d = document.createElement('div'); d.className = 'data'; d.textContent = typeof e.data === 'string' ? e.data : JSON.stringify(e.data); d.title = d.textContent; conBox.appendChild(d); }
+  trim(conBox);
+}
+
+// ===================================================================================================================
+// Menu and prices: the same plain-code rules as the server
+// ===================================================================================================================
+const TOPS = ['pepperoni', 'mushrooms', 'olives', 'peppers', 'onion', 'ham', 'pineapple', 'basil', 'extra cheese'];
+const BASE = { small: 9, medium: 12, large: 15 };
+const priceOf = (p) => BASE[p.size] + 1.5 * p.toppings.length;
+const money = (n) => `$${n.toFixed(2)}`;
+const desc = (p) => `${p.size || ''} ${p.toppings.length ? p.toppings.join(', ') : 'cheese pizza'}${p.crust === 'thin' ? ', thin crust' : ''}`.trim();
+
+// ===================================================================================================================
+// The Order Board, as the Orchestrator reports it
+// ===================================================================================================================
+let tickets = {};
+const CHAT = sessionStorage.getItem('pizza-chat') || `c-${Math.random().toString(36).slice(2, 10)}`;
+sessionStorage.setItem('pizza-chat', CHAT);
+const isYou = (t) => t.chat === CHAT;
+const COLS = [
+  { name: 'Kitchen',   c: 'kitchen',  wait: ['REJECTED', 'NEW'],    work: ['COOKING'] },
+  { name: 'Manager',   c: 'manager',  wait: ['WAITING_INSPECTION'], work: ['INSPECTING'] },
+  { name: 'Delivery',  c: 'delivery', wait: ['APPROVED'],           work: ['OUT_FOR_DELIVERY'] },
+  { name: 'Delivered', c: 'web',      done: ['DELIVERED'] },
+];
+const kanban = document.getElementById('kanban');
+const waitingFor = (statuses) => Object.values(tickets).filter((t) => statuses.includes(t.status))
+  .sort((a, b) => statuses.indexOf(a.status) - statuses.indexOf(b.status) || a.since - b.since || a.id - b.id);
+function card(t, changed, working) {
+  const you = isYou(t);
+  const right = working && t.worker ? `<span class="w">${esc(NODES[t.worker]?.label || t.worker)}</span>`
+    : t.status === 'REJECTED' ? '<span class="w">↺ remake</span>'
+    : you ? '<span class="w" style="color:var(--human)">you</span>' : '';
+  return `<div class="tk${working ? ' working' : ''}${t.status === 'REJECTED' ? ' rej' : ''}${you ? ' you' : ''}${t.id === changed ? ' new' : ''}" title="${esc(t.history.join(' → '))}">` +
+    `<b>#${t.id}</b><span class="nm">${t.name ? `<i style="color:var(--text);font-style:normal">${esc(t.name.split(' ')[0])}</i> · ` : ''}${esc(t.short)}</span>${right}</div>`;
+}
+function list(arr, changed, working, max) {
+  return arr.slice(0, max).map((t) => card(t, changed, working)).join('') + (arr.length > max ? `<div class="more">+${arr.length - max} more</div>` : '');
+}
+function drawBoard(changed) {
+  kanban.innerHTML = COLS.map((col) => {
+    if (col.done) {
+      const done = waitingFor(col.done).sort((a, b) => b.since - a.since);
+      return `<div class="col c-${col.c}"><h3>${col.name}<span>${done.length}</span></h3>${list(done, changed, false, 7) || '<div class="none">none yet</div>'}</div>`;
+    }
+    const waiting = waitingFor(col.wait), working = waitingFor(col.work);
+    return `<div class="col c-${col.c}"><h3>${col.name}<span>${waiting.length} waiting</span></h3>` +
+      `<div class="sub">WORKING</div>${list(working, changed, true, 3) || '<div class="none">nobody busy</div>'}` +
+      `<div class="sub">WAITING</div>${list(waiting, changed, false, 4) || '<div class="none">queue empty</div>'}</div>`;
+  }).join('');
+  for (const r in ROLES) {
+    const waiting = waitingFor(ROLES[r].take), n = waiting.length;
+    queueEl[r].textContent = `${n} on the ${SHELF[r].name}${n > SHELF_MAX ? ` (${SHELF_MAX} shown)` : ''}`;
+    queueEl[r].classList.toggle('busyq', n >= 3);
+    drawShelf(r, waiting.slice(0, SHELF_MAX));
+  }
+  if (myTicketId) updateTrack();   // any ticket change can move your place in the kitchen queue
+}
+// the pile: oldest (next to be taken) at bottom left; new arrivals pop in; your ticket glows pink
+function drawShelf(r, list) {
+  const S = shelfEl[r], keep = new Set(list.map((t) => `${t.id}${t.status}`));
+  for (const [id, e] of S.items) if (!keep.has(id)) { e.remove(); S.items.delete(id); }
+  list.forEach((t, i) => {
+    const k = `${t.id}${t.status}`;
+    let e = S.items.get(k);
+    if (!e) {
+      e = el('text', { class: 'item pop' }, S.g);
+      e.textContent = t.status === 'REJECTED' ? '🔁' : SHELF[r].emo;
+      el('title', {}, e).textContent = `#${t.id} ${t.name ? `${t.name}: ` : ''}${t.short}${t.status === 'REJECTED' ? ' (remake)' : ''}`;
+      S.items.set(k, e);
+    }
+    e.setAttribute('x', 486 + (i % 5) * 17);
+    e.setAttribute('y', S.y + (i < 5 ? 38 : 23));
+    e.classList.toggle('you', isYou(t));
+  });
+}
+function setTicket(t) {
+  const prev = tickets[t.id];
+  tickets[t.id] = t;
+  drawBoard(prev && prev.status === t.status ? null : t.id);
+  if (isYou(t)) yourTicketChanged(t, prev);
+}
+function statusWords(t) {
+  switch (t.status) {
+    case 'NEW': { const pos = waitingFor(ROLES.kitchen.take).findIndex((x) => x.id === t.id) + 1; return `waiting for a free cook (number ${pos} in the kitchen queue)`; }
+    case 'REJECTED': return 'being remade: the manager caught a mistake';
+    case 'COOKING': return `in the oven with ${NODES[t.worker]?.label || 'a cook'}`;
+    case 'WAITING_INSPECTION': return "out of the oven, waiting for the manager's check";
+    case 'INSPECTING': return 'being checked by the manager';
+    case 'APPROVED': return 'checked and waiting for a driver';
+    case 'OUT_FOR_DELIVERY': return t.eta ? `on the way, about ${t.eta} minutes` : 'with the driver, who is planning the route';
+    case 'DELIVERED': return 'delivered. Enjoy!';
+  }
+}
+
+// ===================================================================================================================
+// WORKERS tab: the six Claude Code programs the Orchestrator keeps running
+// ===================================================================================================================
+let prog = {}, config = { paused: false, auto: false, maxCalls: 4, refreshAfter: 6, provider: '', calls: 0 };
+const wkBox = document.getElementById('workers');
+function setProg(p) {
+  prog[p.id] = p;
+  caption(p.id, p.caption);
+  nodeEl[p.id].classList.toggle('cold', ['not started', 'starting', 'restarting', 'error'].includes(p.state) && !(p.id === 'desk' && p.sid));
+  nodeEl[p.id].classList.toggle('onbreak', !!p.onBreak);
+  if (p.id === 'desk') showNote();
+}
+function drawWorkers() {
+  const rows = AGENTS.map((w) => {
+    const p = prog[w]; if (!p) return '';
+    const n = NODES[w], t = ((Date.now() - p.since) / 1000).toFixed(1);
+    const pill = p.state === 'thinking' ? 'busy' : p.state === 'ready' && !p.onBreak ? 'ready' : '';
+    const state = p.state === 'ready' && p.onBreak ? 'ready · ☕ on break' : p.state;
+    const use = w === 'desk' ? `${p.done} chat turns · ${esc(p.caption)}` : `${p.done} / ${config.refreshAfter} tickets`;
+    return `<tr class="c-${n.c}${p.state === 'thinking' ? ' on' : ''}"><td class="nm">${n.emo} ${esc(n.label)}` +
+      `<span class="sid">${p.sid ? `session ${esc(p.sid.slice(0, 8))}${p.sessions > 1 ? ` (no. ${p.sessions})` : ''}` : 'no program yet'}</span></td>` +
+      `<td>${esc(p.model)}</td><td><span class="pill ${pill}">${esc(state)}</span>` +
+      `${p.state !== 'ready' || p.now ? `<span class="sid">${p.now ? esc(p.now) + ' · ' : ''}${t} s</span>` : ''}</td>` +
+      `<td>${use}</td></tr>`;
+  }).join('');
+  const up = AGENTS.filter((w) => prog[w]?.sid && !['starting', 'restarting', 'error'].includes(prog[w].state)).length;
+  wkBox.innerHTML = `<table><tr><th>WORKER</th><th>MODEL</th><th>PROGRAM</th><th>SESSION USE</th></tr>${rows}</table>` +
+    `<div class="foot"><b>${up} of ${AGENTS.length}</b> ${config.provider === 'fake' ? 'fake agent sessions' : 'Claude Code programs'} running, started when the shop opened. ` +
+    `A ticket is sent into an open session; nothing is started per request. The Order Desk has one session per customer chat, plus a spare.<br>` +
+    `Kitchen, Manager and Driver requests thinking now: <b>${config.calls} of max ${config.maxCalls}</b>. ` +
+    `A worker's session is replaced with a fresh one after ${config.refreshAfter} tickets.</div>`;
+}
+setInterval(() => { if (!wkBox.hidden) drawWorkers(); }, 250);
+function setConfig(c) {
+  config = c;
+  $('pause').textContent = c.paused ? '▶ Resume' : '⏸ Pause'; $('pause').classList.toggle('on', c.paused);
+  $('auto').textContent = `Walk-ins: ${c.auto ? 'on' : 'off'}`; $('auto').classList.toggle('on', c.auto);
+  $('mode').textContent = c.provider === 'fake' ? 'fake agents' : 'live · Claude Code';
+  $('mode').classList.toggle('fake', c.provider === 'fake');
+  showNote();
+}
+function showNote() {
+  $('note').textContent = config.provider === 'fake'
+    ? 'Fake agents (npm run fake): the Order Desk understands simple phrases ("large pepperoni, thin", "add olives", "where\'s my pizza?", "place it").'
+    : `The Order Desk is Claude (${prog.desk?.model || '…'}). Prices are worked out by code.`;
+}
+
+// ===================================================================================================================
+// The event stream. Events of one chain play in order; a dot finishes its trip before the next event of its chain.
+// ===================================================================================================================
+const $ = (id) => document.getElementById(id);
+let chains = new Map(), pending = new Map();
+function handle(e) {
+  if (e.type === 'hello') return hello(e);
+  if (!e.chain) return void apply(e, false);
+  const n = (pending.get(e.chain) || 0) + 1;
+  pending.set(e.chain, n);
+  const p = (chains.get(e.chain) || Promise.resolve()).then(() => apply(e, (pending.get(e.chain) || 0) > 10)).catch(() => {});
+  chains.set(e.chain, p);
+  p.then(() => { const m = pending.get(e.chain) - 1; if (m) pending.set(e.chain, m); else { pending.delete(e.chain); chains.delete(e.chain); } });
+}
+function apply(e, fast) {
+  switch (e.type) {
+    case 'move': return send(e.from, e.to, 320, fast);
+    case 'log': return log(e);
+    case 'busy': return busy(e.part, e.label);
+    case 'idle': return idle(e.part, e.label);
+    case 'talk': return talk(e);
+    case 'bubble': return bubble(e.who, e.text);
+    case 'flash': return flash(e.who, e.verdict);
+    case 'stage': return say(e.text);
+    case 'tell': if (e.chat === CHAT) addChat('agent', e.text, e.from); return;
+    case 'ticket': return setTicket(e.ticket);
+    case 'worker': return setProg(e.prog);
+    case 'config': return setConfig(e.config);
+  }
+}
+function hello(e) {
+  chains = new Map(); pending = new Map();
+  for (const id in active) { active[id].clear(); nodeEl[id].classList.remove('busy'); }
+  tickets = {};
+  for (const t of e.tickets) tickets[t.id] = t;
+  drawBoard();
+  for (const p of e.workers) setProg(p);
+  setConfig(e.config);
+  talkBox.innerHTML = ''; conBox.innerHTML = '';
+  for (const r of e.recent) r.type === 'talk' ? talk(r, false) : log(r, false);
+  if (myTicketId) updateTrack();
+  $('off').hidden = true;
+  const ready = e.workers.filter((p) => p.state === 'ready' || p.state === 'thinking').length;
+  say(ready >= 5 ? 'Shop is open. Order on the left, or send in walk-ins.' : 'Opening the shop: starting agent sessions…');
+}
+function connect() {
+  const es = new EventSource('/api/events');
+  es.onmessage = (m) => handle(JSON.parse(m.data));
+  es.onerror = () => { $('off').hidden = false; };
+}
+
+// ===================================================================================================================
+// You, the customer: the order form and the chat change the same draft
+// ===================================================================================================================
+let draft = { size: null, crust: 'classic', toppings: [], address: '', name: '' };
+let myTicketId = null;
+const chatBox = $('chat');
+function addChat(kind, text, from) {
+  const d = document.createElement('div');
+  d.className = `cm ${kind}`;
+  if (kind === 'desk' || kind === 'agent') {
+    const n = NODES[from || 'desk'] || NODES.desk;
+    d.classList.add(`c-${n.c}`);
+    d.innerHTML = `<span class="from">${n.emo} ${esc(n.label)}</span>${esc(text)}`;
+  } else d.textContent = text;
+  chatBox.appendChild(d);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+const chips = $('chips');
+chips.innerHTML = TOPS.map((t) => `<button class="chip" data-t="${t}">${t}</button>`).join('');
+const missing = () => [!draft.size && 'a size', !draft.toppings.length && 'toppings', !draft.address && 'the delivery address', !draft.name && 'your name'].filter(Boolean);
+function renderBuilder() {
+  document.querySelectorAll('.seg').forEach((s) => s.querySelectorAll('button').forEach((b) => b.classList.toggle('on', draft[s.dataset.f] === b.dataset.v)));
+  chips.querySelectorAll('.chip').forEach((b) => b.classList.toggle('on', draft.toppings.includes(b.dataset.t)));
+  if (document.activeElement !== $('addr')) $('addr').value = draft.address;
+  if (document.activeElement !== $('name')) $('name').value = draft.name || '';
+  $('total').innerHTML = draft.size ? `${money(priceOf(draft))} <small>${esc(desc(draft))}</small>` : '<small>Pick a size to see the price</small>';
+  const miss = missing();
+  if (draft.size && miss.length) $('total').innerHTML += ` <small class="need">· needs ${miss.join(', ')}</small>`;
+  $('place').disabled = !!miss.length || busyDesk > 0;
+  $('place').title = miss.length ? `Still needed: ${miss.join(', ')}` : '';
+}
+
+// requests to the Order Desk go one at a time, in order
+let deskChain = Promise.resolve(), busyDesk = 0;
+function post(kind, extra = {}) {
+  busyDesk++; renderBuilder();
+  $('typing').textContent = 'Order Desk is typing…';
+  deskChain = deskChain.then(async () => {
+    try {
+      const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat: CHAT, kind, draft, ...extra }) });
+      const r = await res.json();
+      if (!res.ok) throw new Error(r.error || res.status);
+      if (r.log) { chatBox.innerHTML = ''; for (const m of r.log) addChat(m.kind, m.text, m.from); }
+      else for (const m of r.added) addChat(m.kind, m.text, m.from);
+      draft = r.draft;
+      if (r.ticket) { tickets[r.ticket.id] = { ...(tickets[r.ticket.id] || {}), ...r.ticket }; drawBoard(); }
+      setMine(r.ticket && (r.ticket.status !== 'DELIVERED' || kind === 'hello') ? r.ticket.id : null);
+    } catch (err) {
+      addChat('note', `Could not reach the shop: ${err.message}`);
+    } finally {
+      busyDesk--;
+      if (!busyDesk) $('typing').textContent = '';
+      renderBuilder();
+    }
+  });
+}
+function setMine(id) {
+  myTicketId = id;
+  $('builder').hidden = !!id; $('track').hidden = !id;
+  if (id) updateTrack();
+}
+
+// form changes are applied at once, noted in the chat, then the Order Desk acknowledges them (debounced)
+let ackTimer = 0; const ackNotes = [];
+function formChanged(note) {
+  renderBuilder();
+  addChat('note', `you changed: ${note}`);
+  ackNotes.push(note);
+  clearTimeout(ackTimer);
+  ackTimer = setTimeout(() => post('form', { notes: ackNotes.splice(0) }), 1300);
+}
+document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => {
+  if (myTicketId) return;
+  const f = b.parentElement.dataset.f; draft[f] = b.dataset.v; formChanged(`${f} → ${b.dataset.v}`);
+}));
+chips.onclick = (e) => {
+  const b = e.target.closest('.chip'); if (!b || myTicketId) return;
+  const t = b.dataset.t, has = draft.toppings.includes(t);
+  draft.toppings = has ? draft.toppings.filter((x) => x !== t) : [...draft.toppings, t];
+  formChanged(`${has ? '−' : '+'} ${t}`);
+};
+// typing updates the button at once; the Order Desk hears about it when you leave the box
+$('addr').oninput = () => { draft.address = $('addr').value.trim(); renderBuilder(); };
+$('addr').onchange = () => { draft.address = $('addr').value.trim(); formChanged(`address → ${draft.address || '(empty)'}`); };
+$('name').oninput = () => { draft.name = $('name').value.trim(); renderBuilder(); };
+$('name').onchange = () => { draft.name = $('name').value.trim(); formChanged(`name → ${draft.name || '(empty)'}`); };
+$('place').onclick = () => {
+  if (missing().length) return;
+  clearTimeout(ackTimer); ackNotes.length = 0;
+  addChat('note', 'you pressed Place order');
+  post('place');
+};
+$('composer').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('msg').value.trim(); if (!text) return;
+  $('msg').value = '';
+  addChat('me', text);
+  post('chat', { text });
+};
+$('again').onclick = () => {
+  chatBox.innerHTML = '';
+  draft = { size: null, crust: 'classic', toppings: [], address: draft.address, name: draft.name };
+  setMine(null); renderBuilder();
+  post('new');
+};
+
+// your ticket changing on the board shows up on your phone
+const STEPS = ['Placed', 'Kitchen', 'Check', 'On the way', 'Delivered'];
+const STEP_OF = { NEW: 0, REJECTED: 1, COOKING: 1, WAITING_INSPECTION: 2, INSPECTING: 2, APPROVED: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 4 };
+function updateTrack() {
+  const t = tickets[myTicketId];
+  if (!t || !t.status) return;
+  const s = STEP_OF[t.status];
+  $('t-what').innerHTML = `<b>#${t.id}</b> · ${esc(desc(t.pizza))}${t.name ? ` for ${esc(t.name)}` : ''} · ${money(t.price)}`;
+  $('t-steps').innerHTML = STEPS.map((n, i) => `<span class="${i < s || t.status === 'DELIVERED' ? 'done' : i === s ? 'cur' : ''}">${n}</span>`).join('');
+  $('t-now').textContent = `Now: ${statusWords(t)}`;
+  $('t-again').hidden = t.status !== 'DELIVERED';
+}
+function yourTicketChanged(t, prev) {
+  // a ticket of yours that is newer than the one you follow (placed a moment ago) becomes the one you follow
+  if (t.status !== 'DELIVERED' && (myTicketId == null || t.id > myTicketId)) setMine(t.id);
+  if (t.id !== myTicketId) return;
+  updateTrack();
+  if (!prev || prev.status === t.status) return;
+  const w = t.worker && NODES[t.worker];
+  if (t.status === 'COOKING') addChat('note', `${w.emo} ${w.label} started your pizza${t.attempts ? ' again' : ''}`);
+  if (t.status === 'REJECTED') addChat('note', `🕵️ The manager sent it back: ${t.lastNote} It will be remade.`);
+  if (t.status === 'APPROVED') addChat('note', "✅ Passed the manager's check");
+  if (t.status === 'OUT_FOR_DELIVERY') addChat('note', `${w.emo} ${w.label} picked it up`);
+}
+
+// ===================================================================================================================
+// Controls
+// ===================================================================================================================
+const api = (url, body = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+$('add').onclick = () => api('/api/walkin', { n: 1 });
+$('rush').onclick = () => api('/api/walkin', { n: 4 });
+$('auto').onclick = () => api('/api/control', { auto: !config.auto });
+$('pause').onclick = () => api('/api/control', { paused: !config.paused });
+// click a queue worker on the map: on a break it finishes its current ticket, then takes no new ones
+for (const r in ROLES) for (const w of ROLES[r].workers) {
+  nodeEl[w].classList.add('worker');
+  nodeEl[w].addEventListener('click', () => api(`/api/workers/${w}/break`, { on: !prog[w]?.onBreak }));
+}
+document.querySelectorAll('.tab').forEach((b) => (b.onclick = () => {
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === b));
+  talkBox.hidden = b.dataset.tab !== 'talk';
+  conBox.hidden = b.dataset.tab !== 'console';
+  wkBox.hidden = b.dataset.tab !== 'workers';
+  if (!wkBox.hidden) drawWorkers();
+}));
+
+renderBuilder();
+drawBoard();
+connect();
+post('hello');
+</script>
+</body>
+</html>

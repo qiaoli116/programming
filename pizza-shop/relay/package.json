@@ -1,0 +1,17 @@
+{
+  "name": "pizza-shop-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A public front door for the pizza shop running on your PC. Deploy to Cloud Run; the PC connects out to it.",
+  "main": "relay.mjs",
+  "scripts": {
+    "start": "node relay.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  }
+}
